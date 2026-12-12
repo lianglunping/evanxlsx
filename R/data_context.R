@@ -1,3 +1,8 @@
+# Register dplyr methods when available without attaching packages or changing options.
+.load_tidy_methods <- function() {
+  invisible(requireNamespace("tidypolars", quietly = TRUE))
+}
+
 # Optional data layer. Schema/selection work is in R; data calculations are Polars expressions.
 .data_context <- function(x) {
   .require_backend("polars", "1.16.0", "install.packages('polars', repos = 'https://community.r-multiverse.org')")
@@ -10,6 +15,7 @@
   if (inherits(x, c("duckplyr_df", "grouped_df", "rowwise_df")) || grouped) {
     stop("Collect duckplyr explicitly or ungroup the input first; specify grouping with `.by`.", call. = FALSE)
   }
+  .load_tidy_methods()
   lazy <- inherits(x, "polars_lazy_frame")
   if (!lazy && !inherits(x, "polars_data_frame") && !is.data.frame(x)) {
     stop("Use a data.frame or an R Polars DataFrame/LazyFrame.", call. = FALSE)

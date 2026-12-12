@@ -1,3 +1,9 @@
+# evanxlsx 0.6.1
+
+- Re-export 25 dplyr verbs and helpers plus vroom(). Both packages are now required. Use stats::filter() for time-series filtering.
+- Register optional tidypolars methods when preparing lazy imports or data helpers. No packages are attached or installed by those functions.
+- Add ordinary and lazy README examples that run with just library(evanxlsx).
+
 # evanxlsx 0.6.0
 
 - Read selected Excel worksheets or all of them with `sheet = NULL`. A worksheet called `all` remains addressable by name.

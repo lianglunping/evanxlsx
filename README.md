@@ -2,7 +2,7 @@
 
 读入用 `import()`，输出用 `export()`。支持 Excel、CSV、TSV、TXT、gzip 压缩文本和 Parquet，格式由扩展名决定。
 
-[大文件从读取到导出](#lazy-guide) · [批量读取](#batch-guide) · [更新记录](NEWS.md)
+[常用函数](#table-verbs) · [大文件从读取到导出](#lazy-guide) · [批量读取](#batch-guide) · [更新记录](NEWS.md)
 
 ## 1、包的安装
 
@@ -12,18 +12,68 @@ remotes::install_github("lianglunping/evanxlsx", dependencies = NA, upgrade = "n
 library(evanxlsx)
 ```
 
-上面的命令安装 GitHub 默认分支。用 `packageVersion("evanxlsx")` 确认版本。批量导入、gzip 读写和下方完整示例需要 **0.6.0 或以上**。手上已有源码包时，可用 `install.packages("evanxlsx_0.6.0.tar.gz", repos = NULL, type = "source")` 安装，需先装好 DESCRIPTION 中的依赖。
+上面的命令安装 GitHub 默认分支。用 `packageVersion("evanxlsx")` 确认版本。批量导入和 gzip 读写需要 0.6.0 或以上。直接使用下列常用函数需要 **0.6.1 或以上**。手上已有源码包时，可用 `install.packages("evanxlsx_0.6.1.tar.gz", repos = NULL, type = "source")` 安装，需先装好 DESCRIPTION 中的依赖。
 
-普通 Excel 和文本读写无需 Polars。延迟读取、行首注释和 Parquet 需要 Polars，当前支持 1.16.0 至 2.0.0 之前的版本。本包统计函数还用到 rlang 和 tidyselect。下面的大文件示例用原生 Polars 和本包函数即可运行。第 4 节的 Tidy 写法另需 dplyr、tidyr 和 tidypolars。
+普通 Excel 和文本读写无需 Polars。延迟读取、行首注释和 Parquet 需要 Polars，当前支持 1.16.0 至 2.0.0 之前的版本。本包统计函数还用到 rlang 和 tidyselect。下面的大文件示例用原生 Polars 和本包函数即可运行。dplyr 和 vroom 随本包作为必需依赖安装。第 4 节中 `tidyr::` 开头的函数需要 tidyr，给 Polars 查询使用 dplyr 函数需要 tidypolars。
 
 ```r
-install.packages(c("rlang", "tidyselect", "dplyr", "tidyr"))
+install.packages(c("rlang", "tidyselect", "tidyr"))
 Sys.setenv(NOT_CRAN = "true")
 install.packages(c("polars", "tidypolars"),
   repos = c("https://community.r-multiverse.org", "https://cloud.r-project.org"))
 ```
 
 不在函数运行中安装软件。`?import`、`?export` 查看完整参数；同名函数冲突时用 `evanxlsx::import()`。
+
+<a id="table-verbs"></a>
+
+### 只加载 evanxlsx 就能用的常用函数
+
+从 0.6.1 起，`library(evanxlsx)` 后可以直接使用下列函数。它们沿用原包的参数和返回值，输入 `?table_verbs` 可查看说明。
+
+| 用途 | 可直接调用的函数 |
+|---|---|
+| 读取分隔文本 | `vroom()` |
+| 筛选、选列和排序 | `filter()`、`select()`、`rename()`、`arrange()`、`desc()`、`distinct()` |
+| 计算和条件赋值 | `mutate()`、`across()`、`if_else()`、`case_when()`、`na_if()`、`coalesce()` |
+| 按名称选列 | `all_of()`、`starts_with()` |
+| 分组和统计 | `group_by()`、`ungroup()`、`summarise()`、`summarize()`、`count()`、`n()` |
+| 合并和取回结果 | `left_join()`、`inner_join()`、`bind_rows()`、`pull()`、`collect()` |
+
+下面用 4 份样本演示。每份样本有两次同单位的测量，先筛掉缺少第二次测量的样本，再计算平均值并降序排列。整段可以独立运行。
+
+<!-- example: direct_verbs -->
+```r
+library(evanxlsx)
+
+quick_file <- tempfile(fileext = ".tsv")
+export(data.frame(
+  Sample_ID = c("0001", "0002", "0003", "0004"),
+  treatment = c("A", "A", "B", "B"),
+  rep1 = c(2, 4, 6, 8),
+  rep2 = c(4, 6, 8, NA)
+), quick_file)
+
+raw_table <- vroom(quick_file, delim = "\t", col_types = "ccdd",
+                   na = "", show_col_types = FALSE)
+
+score_samples <- function(x) {
+  x |>
+    filter(!is.na(rep2)) |>
+    mutate(avg = (rep1 + rep2) / 2) |>
+    select(Sample_ID, treatment, avg) |>
+    arrange(desc(avg))
+}
+
+scores <- score_samples(raw_table)
+print(scores)
+```
+
+预期依次得到 0003、0002、0001，均值分别为 7、5、3。`col_types = "ccdd"` 按顺序指定两列字符和两列双精度数，能保住编号的前导零。列顺序经常变化时，可以改用 `import(quick_file, text_cols = "Sample_ID")` 按列名指定。
+
+- `vroom()` 适合已有 vroom 参数的分隔文本脚本，沿用它自己的缺失值规则。在这个示例中显式指定 `na = ""`。直接调用时不会经过 `import()` 的编号保护、严格解析检查和批量合并检查。
+- `import()` 可按扩展名读取多种格式。当前测试的 readr 第二版读取器内部也调用 vroom。vroom 的按需解析与 Polars 的延迟查询用途不同，想把筛选和计算留在文件查询里时，用 `import(..., lazy = TRUE)`。
+- 默认的 `filter()` 现在用于筛选数据。做时间序列滤波请写 `stats::filter()`。其他包若提供同名函数，可明确写 `evanxlsx::select()` 或 `evanxlsx::filter()`。
 
 ## 2、数据读取
 
@@ -245,14 +295,12 @@ export(q_base, "query.parquet", collect = TRUE)
 
 <!-- example: clean -->
 ```r
-library(dplyr)
-library(tidyr)
 clean <- df |>
   distinct() |>
   mutate(note = na_if(trimws(note), "")) |>
-  replace_na(list(note = "未记录"))
+  tidyr::replace_na(list(note = "未记录"))
 
-complete <- clean |> drop_na(rep1, rep2, rep3)
+complete <- clean |> tidyr::drop_na(rep1, rep2, rep3)
 flagged <- clean |> flag_iqr(rep1, .by = treatment)
 ```
 
@@ -295,21 +343,47 @@ report <- bind_rows(clean, mean_row, sd_row)
 
 这是面向阅读的结果表，不再作为原始观测参加统计。汇总行未给出的treatment/note等列为NA；没有自动对字符串、ID或不同量纲混合求平均。全缺失时普通R均值可为NaN，导出按缺失处理。
 
-### 4.5 用 dplyr 语法继续处理延迟查询
+### 4.5 同一段筛选代码也能处理大文件
 
-这里接着第 2 节的 `q_base` 操作。tidypolars 负责把支持的 dplyr 操作转为 Polars 查询。下面临时关闭自动转回 R 的选项，遇到不支持的写法时及时报错。
+接着第 1 节的 `quick_file` 和 `score_samples()`，把普通表换成文件查询。安装兼容的 polars 和 tidypolars 后，`import(..., lazy = TRUE)` 会加载 tidypolars 的方法。仍然只需 `library(evanxlsx)`。如果只装了 polars，仍能使用第 2 节的原生写法。
+
+<!-- example: direct_lazy -->
+```r
+quick_query <- import(quick_file, lazy = TRUE, protect_ids = TRUE,
+                      types = c(rep1 = "double", rep2 = "double"))
+lazy_scores <- score_samples(quick_query)
+group_stats <- lazy_scores |>
+  group_by(treatment) |>
+  summarise(n_samples = n(), avg_value = mean(avg)) |>
+  ungroup() |>
+  arrange(treatment)
+
+small_stats <- collect(group_stats)
+print(small_stats)
+```
+
+`lazy_scores` 和 `group_stats` 仍然是查询。最后一步只取回两行。A 组有 2 份样本，均值为 4。B 组有 1 份样本，均值为 7。
+
+| 写法 | 适用场景 |
+|---|---|
+| `collect(group_stats)` | 执行查询并取得 R 的 tibble，适合已缩小的结果。带有长整型编号时可用 `collect(q, int64 = "character")` |
+| `group_stats$collect()` | 执行查询并取得 Polars DataFrame |
+| `export(lazy_scores, "scores.parquet", collect = TRUE)` | 将大结果直接写为 Parquet，无需先转成 R 表 |
+
+tidypolars 只能翻译部分 dplyr 表达式。第 1 节列出的函数可用于普通 R 表，使用延迟查询时应按具体操作确认支持情况。例如，批量读取大文件建议用 `import(paths, combine = TRUE, lazy = TRUE)`。若需严格检查，下面的写法会临时关闭自动回退到 R 的选项，并将不支持的参数视为错误。代码沿用第 2 节的 `q_base`。
 
 <!-- example: lazy_process -->
 ```r
-library(tidypolars)
-old_options <- options(tidypolars_unknown_args = "error", tidypolars_fallback_to_r = FALSE)
-lazy_summary <- q_base |>
-  filter(rep1 > 0) |>
-  summarise_numeric(c(rep1, rep2), .by = treatment)
+lazy_summary <- local({
+  old <- options(tidypolars_unknown_args = "error", tidypolars_fallback_to_r = FALSE)
+  on.exit(options(old))
+  q_base |>
+    filter(rep1 > 0) |>
+    summarise_numeric(c(rep1, rep2), .by = treatment)
+})
 export(lazy_summary, "lazy_summary.parquet", collect = TRUE)
-options(old_options)
 ```
 
 加载 tidypolars 后，普通 tibble 仍按 R 的方式处理。延迟分析从 `import(..., lazy = TRUE)` 开始。本包的汇总和行统计将 NaN 和 null 视为缺失，其他 Tidy 函数的处理方式可能不同。对延迟输入执行 `separate_strict()` 或 `assert_unique_keys()` 时，需要显式指定 `collect = TRUE`。如果已使用 `group_by()`，请先 `ungroup()` 再用本包函数的 `.by` 分组。
 
-[English](README.en.md) · [函数参数](man) · [0.6.0 验收记录](validation/STATUS_0.6.0.md)
+[English](README.en.md) · [函数参数](man) · [0.6.1 验收记录](validation/STATUS_0.6.1.md)

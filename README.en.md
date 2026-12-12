@@ -12,6 +12,26 @@ library(evanxlsx)
 
 Check `packageVersion("evanxlsx")` before using the 0.6.0 batch and gzip features. Install Polars (>= 1.16.0, < 2.0.0) separately for Parquet, native lazy queries and line-prefix comments. The optional statistics need rlang/tidyselect; compose Tidy verbs with tidypolars. No installation occurs during data operations.
 
+### Direct access to table operations in 0.6.1
+
+After `library(evanxlsx)`, use `vroom()` and 25 dplyr functions directly. See
+`?table_verbs` for the full list. Both packages are required dependencies.
+Use `stats::filter()` for time series. The original vroom reader uses its own
+column types and missing values. Use `import()` for identifier protection.
+
+```r
+scores <- data.frame(id = c("001", "002"), x = c(2, 4)) |>
+  filter(x > 2) |>
+  mutate(doubled = x * 2) |>
+  select(id, doubled)
+```
+
+With compatible optional tidypolars installed, a lazy import registers
+methods without attaching another package. Supported verbs stay lazy until
+execution. `collect(q)` returns a tibble and `q$collect()` a Polars DataFrame.
+Only collect results that fit in memory. For exact wide integer columns use
+`collect(q, int64 = "character")` or declare identifiers as text at import.
+
 ## 2. Input
 
 ```r

@@ -13,7 +13,7 @@ local({
   evanxlsx::export(list(var=d,id83=d1),"data.xlsx")
   for(ext in c("csv","tsv","txt","parquet")) evanxlsx::export(d,paste0("data.",ext))
   writeLines(c("# metadata",readLines("data.tsv")),"annotated.tsv",useBytes=TRUE)
-  env <- new.env(parent=asNamespace("evanxlsx"))
+  env <- new.env(parent=globalenv())
   marks <- grep("^<!-- example:",text)
   results <- data.frame(example=character(),status=character())
   for(i in marks) {
@@ -26,7 +26,15 @@ local({
   detail <- evanxlsx::import(env$detail_file)
   checked <- evanxlsx::import(file.path(env$folder, "summary.xlsx"))
   checked <- checked[order(checked$treatment), ]
-  stopifnot(nrow(results)==16L,
+  stopifnot(nrow(results)==18L,
+    !any(c("package:dplyr", "package:vroom", "package:tidypolars") %in% search()),
+    identical(env$scores$Sample_ID, c("0003","0002","0001")),
+    identical(env$scores$avg, c(7,5,3)),
+    inherits(env$lazy_scores, "polars_lazy_frame"),
+    inherits(env$group_stats, "polars_lazy_frame"),
+    identical(env$small_stats$treatment, c("A","B")),
+    all(env$small_stats$n_samples == c(2,1)),
+    identical(env$small_stats$avg_value, c(4,7)),
     identical(names(env$sheets), c("var", "id83")),
     identical(names(env$selected), c("id83", "var")),
     identical(env$joined$batch, rep(c("A","B"), each=nrow(d))),

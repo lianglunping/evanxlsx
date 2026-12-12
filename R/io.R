@@ -65,7 +65,10 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
         stop("Parquet has stored types/nulls; sep/comment/na are text-only settings.", call. = FALSE)
       }
       q <- .io_scan(file, format, sep, cols, types, comment, na, dots, protect_ids)
-      if (lazy) return(q)
+      if (lazy) {
+        .load_tidy_methods()
+        return(q)
+      }
       schema <- q$collect_schema()
       meta <- list(names = names(schema), types = vapply(schema, function(d)
         sub("\\(.*$", "", format(d, abbreviated = FALSE)), character(1)))
@@ -80,7 +83,7 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
       if (!is.null(args$col_types)) stop("Use named types with protect_ids.", call. = FALSE)
       header <- args
       header$n_max <- 0L
-      nm <- names(do.call(readr::read_delim, header))
+      nm <- names(do.call(read_delim, header))
       types <- .io_protect(types, nm[.io_columns(cols, nm)])
     }
     if (length(types)) {
@@ -93,7 +96,7 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
       if (!is.null(args$col_select)) stop("Use `cols` or `col_select`, not both.", call. = FALSE)
       args$col_select <- cols
     }
-    x <- do.call(readr::read_delim, args)
+    x <- do.call(read_delim, args)
     readr::stop_for_problems(x)
   }
   # text_cols/types refer to retained columns; an incorrect declaration is never ignored.

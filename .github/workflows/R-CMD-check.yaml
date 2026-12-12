@@ -45,7 +45,7 @@ jobs:
           repos <- getOption('repos')
           if (nzchar(Sys.getenv('RSPM'))) repos <- c(RSPM = Sys.getenv('RSPM'))
           options(repos = c(repos, multiverse = 'https://community.r-multiverse.org'))
-          core <- c('openxlsx2', 'readr', 'testthat', 'xml2', 'tibble', 'remotes')
+          core <- c('openxlsx2', 'readr', 'vroom', 'dplyr', 'testthat', 'xml2', 'tibble', 'remotes')
           optional <- c('duckplyr', 'polars', 'tidypolars', 'tidyselect', 'rlang', 'tidyr', 'stringr')
           packages <- if (Sys.getenv('EVANXLSX_BACKEND_TEST') == 'true') c(core, optional) else core
           install.packages(packages, Ncpus = 2)

@@ -52,6 +52,8 @@ for (kind in c("polars_data_frame", "duckplyr_df")) {
 stopifnot(!requireNamespace("duckplyr", quietly = TRUE), !requireNamespace("polars", quietly = TRUE))
 # Unified IO dependencies must also be resolved by the installer.
 stopifnot(requireNamespace("readr", quietly = TRUE), requireNamespace("tibble", quietly = TRUE))
+stopifnot(requireNamespace("dplyr", quietly = TRUE), requireNamespace("vroom", quietly = TRUE),
+          identical(evanxlsx::mutate, dplyr::mutate), identical(evanxlsx::vroom, vroom::vroom))
 text_file <- file.path(cfg$out, paste0("export_", method, ".csv"))
 evanxlsx::export(x, text_file)
 stopifnot(identical(evanxlsx::import(text_file, text_cols = "id")$id, x$id))

@@ -3,7 +3,7 @@
 # Installs nothing and never overwrites a previous check directory.
 root <- normalizePath(".", winslash = "/", mustWork = TRUE)
 if (!file.exists(file.path(root, "DESCRIPTION"))) stop("Run from the package root.")
-packages <- c("openxlsx2", "testthat", "xml2", "tibble")
+packages <- c("openxlsx2", "testthat", "xml2", "tibble", "dplyr", "readr", "vroom")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) stop("Install required check packages first: ", paste(missing, collapse = ", "))
 if (utils::packageVersion("openxlsx2") < "1.29") stop("openxlsx2 >= 1.29 is required.")
@@ -54,8 +54,8 @@ allowed_note <- minimum_core && any(grepl("^Status: 1 NOTE$", lines)) &&
 if (allowed_note) {
   at <- grep("Packages suggested but not available", lines)
   nearby <- paste(lines[seq.int(at[1], min(at[1] + 3L, length(lines)))], collapse = " ")
-  # The fixture is only allowed to omit duckplyr, dplyr and polars, not core/test dependencies.
-  expected_missing <- c("duckplyr", "dplyr", "polars")
+  # The minimum fixture may omit optional backends, never core/test dependencies.
+  expected_missing <- c("duckplyr", "polars")
   for (pkg in packages) if (grepl(paste0("['\"\u2018]", pkg, "['\"\u2019]"), nearby)) allowed_note <- FALSE
   if (!any(vapply(expected_missing, function(pkg) grepl(pkg, nearby, fixed = TRUE), logical(1)))) allowed_note <- FALSE
 }
