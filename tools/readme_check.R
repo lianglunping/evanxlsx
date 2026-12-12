@@ -26,7 +26,12 @@ local({
   detail <- evanxlsx::import(env$detail_file)
   checked <- evanxlsx::import(file.path(env$folder, "summary.xlsx"))
   checked <- checked[order(checked$treatment), ]
-  stopifnot(nrow(results)==20L,
+  stopifnot(nrow(results)==22L,
+    identical(env$auto_preview$Sample_ID,sprintf("%03d",1:5)),
+    identical(env$auto_preview$value,11:15),
+    identical(env$lazy_preview,env$auto_preview),
+    identical(as.data.frame(env$fixed_readr),as.data.frame(env$fixed_vroom)),
+    identical(env$fixed_vroom$Sample_ID,sprintf("%03d",1:8)),
     identical(env$prepared$Sample_ID, c("001","002","003")),
     identical(env$prepared$note, c("ok","unrecorded","ok")),
     nrow(env$sample_long) == 6L, nrow(env$observed) == 5L,

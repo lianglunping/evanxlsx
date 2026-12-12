@@ -2,7 +2,7 @@
 
 读入用 `import()`，输出用 `export()`。支持 Excel、CSV、TSV、TXT、gzip 压缩文本和 Parquet，格式由扩展名决定。
 
-[常用函数](#table-verbs) · [拆列与长宽转换](#reshape) · [大文件从读取到导出](#lazy-guide) · [批量读取](#batch-guide) · [更新记录](NEWS.md)
+[自动选择读取方式](#auto-import) · [常用函数](#table-verbs) · [拆列与长宽转换](#reshape) · [大文件从读取到导出](#lazy-guide) · [批量读取](#batch-guide) · [更新记录](NEWS.md)
 
 ## 1、包的安装
 
@@ -12,7 +12,7 @@ remotes::install_github("lianglunping/evanxlsx", dependencies = NA, upgrade = "n
 library(evanxlsx)
 ```
 
-上面的命令安装 GitHub 默认分支。用 `packageVersion("evanxlsx")` 确认版本。批量导入和 gzip 读写需要 0.6.0 或以上。直接使用下列全部常用函数需要 **0.6.2 或以上**。手上已有源码包时，可用 `install.packages("evanxlsx_0.6.2.tar.gz", repos = NULL, type = "source")` 安装，需先装好 DESCRIPTION 中的依赖。
+上面的命令安装 GitHub 默认分支。请用 `packageVersion("evanxlsx")` 确认版本。批量导入和 gzip 读写从 0.6.0 开始支持，下列 33 个常用函数从 0.6.2 起全部可用。**自动选择读取方式需要 0.7.0 或以上**。如果默认分支尚未更新，请先装好 DESCRIPTION 中的必需依赖，再用 `install.packages("evanxlsx_0.7.0.tar.gz", repos = NULL, type = "source")` 安装手头的源码包。
 
 普通 Excel 和文本读写无需 Polars。延迟读取、行首注释和 Parquet 需要 Polars，当前支持 1.16.0 至 2.0.0 之前的版本。本包统计函数还用到 rlang 和 tidyselect。下面的大文件示例用原生 Polars 和本包函数即可运行。普通表的常用函数依赖 dplyr、tidyr、stringr 和 vroom，安装本包时请同时安装这些必需依赖。若要对 Polars 查询使用 Tidy 语法，还需安装 tidypolars。
 
@@ -29,7 +29,7 @@ install.packages(c("polars", "tidypolars"),
 
 ### 只加载 evanxlsx 就能用的常用函数
 
-在 0.6.2 中，运行 `library(evanxlsx)` 后可以直接使用下列 33 个常用函数。它们沿用原包的参数和返回值，输入 `?table_verbs` 可查看说明。
+运行 `library(evanxlsx)` 后可以直接使用下列 33 个常用函数。它们沿用原包的参数和返回值，输入 `?table_verbs` 可查看说明。
 
 | 用途 | 可直接调用的函数 |
 |---|---|
@@ -120,6 +120,72 @@ print(restored)
 
 ## 2、数据读取
 
+<a id="auto-import"></a>
+
+### 按文件大小和可用内存选择读取方式
+
+**后面要直接操作 R 表格，沿用 `import(file)`。文件大小经常变化，希望超大文件先筛选再读回 R，用 `import(file, lazy = "auto")`。** 已经确定只要少量行或分组统计时，可以直接用 `lazy = TRUE`。
+
+| 单文件调用 | 普通 CSV、TSV、TXT（含 gzip） | 拿到结果后 |
+|---|---|---|
+| `import(file)` | 估算小于 100 MB 用 readr，达到 100 MB 用 vroom | 始终是 tibble，可直接用 `mutate()` 等函数。超大文件仍可能耗尽内存 |
+| `import(file, lazy = "auto")` | 达到延迟阈值用 Polars，否则按上行选择 | 可能是 tibble 或 LazyFrame，先看提示或检查类型 |
+| `import(file, lazy = TRUE)` | 无论大小，直接构造 Polars 延迟查询 | 先选列、筛行或汇总，最后取回小结果或写出 Parquet |
+
+下面的代码可以独立运行。换成自己的文件时，修改 `sample_file` 和列名即可。示例对两种返回值都只取前 5 行，编号 `001` 的前导零会保留。
+
+<!-- example: auto_read -->
+```r
+library(evanxlsx)
+sample_file <- tempfile(fileext = ".tsv")
+export(data.frame(Sample_ID = sprintf("%03d", 1:8), value = 11:18), sample_file)
+
+read_preview <- function(x) {
+  if (inherits(x, "polars_lazy_frame")) {
+    as.data.frame(x$head(5)$collect())
+  } else {
+    as.data.frame(head(x, 5))
+  }
+}
+auto_table <- import(sample_file, lazy = "auto", protect_ids = TRUE,
+                     cols = c("Sample_ID", "value"), types = c(value = "integer"))
+auto_preview <- read_preview(auto_table)
+print(auto_preview)
+```
+
+对于 LazyFrame，`x$head(5)$collect()` 先把结果限制到 5 行。写成 `head(x$collect(), 5)` 会先执行完整查询，可能把所有行读进内存。需要保留大量明细时，可用 `export(x, "detail.parquet", collect = TRUE)` 直接写盘。详见[从延迟查询到统计和导出](#lazy-guide)。
+
+#### 自动判断的依据
+
+- 文件大小用十进制 MB（1 MB = 1,000,000 字节）。普通文本按实际大小计算。gzip 取压缩大小的 4 倍与文件尾记录的解压大小中较大者。文件尾只记录最后一个压缩成员的大小，达到 4 GiB 会回绕。Parquet 暂按文件大小的 4 倍估算。压缩率高时仍可能低估，已知很大的压缩文件建议直接用 `lazy = TRUE`。
+- `lazy = "auto"` 时，默认最迟在估算总量达到 5,000 MB 时改用 Polars。若可选包 ps 能取得系统可用内存，读全表时还会在总量达到可用内存的四分之一时提前切换。例如可用内存 8,000 MB 时，读一个 2,000 MB 的普通 TSV 就会用延迟查询。读不到可用内存时，延迟阈值最多为 1,000 MB。
+- 同批文件按估算大小相加，一次决定是否延迟。多个输入用 `combine = TRUE` 合并时，内存预算再减半。指定 `cols` 时，程序最多检查每个文本文件开头 64 KiB 的简单表头。按文件估算大小加权计算保留列的比例 `p`，内存对应的阈值为 `可用内存 MB / (4 × (0.6 + 0.4 × p) × 合并系数)`，合并系数为 2 或 1。带引号的表头、行首注释、额外读取参数或无法判断列数时按全列计算。最终取内存阈值与大小上限中较小的一个。
+- 这些阈值用于选择读取方式，无法保证峰值内存或速度。只选几列仍要解析文本，排序、连接和分组也可能占用大量内存。[本机对照测试](validation/STATUS_0.7.0.md)给出了 10 MB 到 10 GB 的实测结果。
+
+#### 复现同一种读法
+
+同一个文件在不同机器上可能走不同的路径。下面接着上例，分别固定两种文本读取器，并在一个局部代码块中演示如何把自动延迟的上限调低。上限在退出代码块后恢复。
+
+<!-- example: fixed_readers -->
+```r
+fixed_readr <- import(sample_file, engine = "readr", protect_ids = TRUE)
+fixed_vroom <- import(sample_file, engine = "vroom", protect_ids = TRUE, quiet = TRUE)
+lazy_preview <- local({
+  old <- options(evanxlsx.lazy_mb = 0)
+  on.exit(options(old))
+  q <- import(sample_file, lazy = "auto", protect_ids = TRUE,
+              types = c(value = "integer"))
+  stopifnot(inherits(q, "polars_lazy_frame"))
+  read_preview(q)
+})
+stopifnot(identical(auto_preview, lazy_preview))
+```
+
+- 例中的 0 只为用小表演示延迟分支，需要安装 Polars。平时可在脚本中设 `options(evanxlsx.vroom_mb = 100, evanxlsx.lazy_mb = 5000)` 调整两个大小界限。`quiet = TRUE` 关闭选择提示，解析错误仍会报告。
+- readr 第二版内部也使用 vroom。本包直接用 vroom 时通常按需解析字符列，数值等列在导入时检查。若进程自定义了 `VROOM_USE_ALTREP_*`，本包会立即解析各列以保留错误检查。按需解析期间和延迟查询执行完之前，都要保持源文件可用且内容不变。需覆盖源文件时，先把结果写到新路径。
+- 要稳定复现实验，用 `types` 指定重要列，编号用 `protect_ids = TRUE` 或 `text_cols`。固定 readr 或 vroom 时保留 `lazy = FALSE`。读取器专用参数如 `n_max` 不会自动翻译成 Polars 参数。
+- Excel 只能用 openxlsx2，`lazy = "auto"` 仍读成普通表，`lazy = TRUE` 会报错。Parquet 和设置了 `comment` 的文本始终用 Polars。若批次需要延迟查询，请将 Excel 分开读取。需要 Polars 但未安装时会报错，避免意外将整表载入 R。
+
 ### 普通读取：直接得到 tibble
 
 <!-- example: read -->
@@ -155,7 +221,9 @@ annotated <- import("annotated.tsv", comment = "#",
 | `text_cols` | `"Sample_ID"` | 保留旧版便捷写法，等价于将指定列设为 character |
 | `comment` | `"#"` | 只跳过行首以此字面前缀开头的注释记录；字段内部的 `gene#tag` 不截断，引用字段中的换行不自行拆分 |
 | `na` | `c("", "NA")` | 只有明确列出的文本才当缺失；默认只有空白，文本 `"NA"` 默认保留 |
-| `lazy` | `TRUE` | 返回 Polars LazyFrame，先构造查询，执行时才读取完整所需数据 |
+| `lazy` | `FALSE`、`"auto"`、`TRUE` | 默认返回普通表，自动判断，或固定返回 Polars LazyFrame |
+| `engine` | `"auto"`、`"readr"`、`"vroom"`、`"polars"`、`"openxlsx2"` | 指定读取器，默认自动选择。显式指定 Polars 时仍由 lazy 决定是否立即取回结果 |
+| `quiet` | `TRUE` | 关闭读取方式提示 |
 
 开启 `protect_ids = TRUE` 后，`id`、`code`、以空格、点、短横线或下划线分隔并以 ID 或 code 结尾的列（不区分大小写），以及以“编号”结尾的列按文本读取。其他命名请用 `text_cols`。Excel 中已经丢失的数字和仅靠显示格式补出的前导零无法还原。Excel 的命名类型转换遇到非法值会报告列名、数据行号（首条数据为 1）和原值。
 
@@ -461,4 +529,4 @@ small_wide <- collect(wide_query)
 - tidypolars 0.19.0 的 `pivot_wider()` 会先读取 `names_from` 列的不同取值来确定新列名。这里仅生成 `rep1` 和 `rep2` 两列。如果按上万个样本编号展开，可能生成上万列，建议保留长表。不同读取方式的输出顺序可能不同，比较前可显式选列和排序。
 - 普通表可以直接用 `separate()`。本机用 tidypolars 0.19.0 搭配 Polars 1.16.0 在延迟查询上调用它时，结果正确，但上游会提示 `list$to_struct()` 的旧参数已弃用。上面的严格拆列示例不使用该参数。
 
-[English](README.en.md) · [函数参数](man) · [0.6.2 验收记录](validation/STATUS_0.6.2.md)
+[English](README.en.md) · [函数参数](man) · [0.7.0 验收记录](validation/STATUS_0.7.0.md)

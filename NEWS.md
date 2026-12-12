@@ -1,3 +1,14 @@
+# evanxlsx 0.7.0
+
+- Choose readr or vroom for ordinary text by estimated batch size while
+  preserving the default tibble result for a single input.
+- Add opt-in `lazy = "auto"` to choose Polars scans based on size, available
+  memory, column selection and batch combining. The ps package is optional.
+- Allow explicit reader selection with `engine` and suppress routing messages
+  with `quiet`. Preserve strict numeric parsing even with custom vroom settings.
+- Add runnable preview examples and a reproducible comparison of five readers
+  across six sizes and six tasks.
+
 # evanxlsx 0.6.2
 
 - Re-export pivot_longer(), pivot_wider(), separate(), drop_na(), replace_na(),

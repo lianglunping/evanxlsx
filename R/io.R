@@ -2,8 +2,11 @@
 #' @export
 import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
                    cols = NULL, types = NULL, comment = "", lazy = FALSE, ...,
-                   protect_ids = FALSE, combine = FALSE, id = NULL) {
-  .check_flag(lazy, "lazy")
+                   protect_ids = FALSE, combine = FALSE, id = NULL,
+                   engine = "auto", quiet = FALSE) {
+  if (!identical(lazy, "auto")) .check_flag(lazy, "lazy")
+  .check_flag(quiet, "quiet")
+  engine <- .check_choice(engine, c("auto","readr","vroom","polars","openxlsx2"), "engine")
   .check_flag(protect_ids, "protect_ids")
   .check_flag(combine, "combine")
   if (!is.null(id)) {
@@ -11,12 +14,18 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
     if (!combine) stop("Set `combine = TRUE` to add a source column.", call. = FALSE)
   }
   .io_check_cols(cols)
-  inputs <- .io_inputs(file, sheet, !missing(sheet), lazy)
+  if (!is.character(comment) || length(comment) != 1L || is.na(comment)) {
+    stop("`comment` must be one literal line prefix, or an empty string.", call. = FALSE)
+  }
+  inputs <- .io_inputs(file, sheet, !missing(sheet), isTRUE(lazy))
   na_given <- !missing(na)
   dots <- list(...)
+  plan <- .io_plan(inputs, engine, lazy, combine, cols, sep, comment, dots, quiet)
+  lazy <- plan$lazy
   read_one <- function(i) {
     .io_read_one(inputs$paths[i], inputs$formats[i], inputs$sheets[i], inputs$book,
-                 sep, text_cols, na, na_given, cols, types, comment, lazy, dots, protect_ids)
+                 sep, text_cols, na, na_given, cols, types, comment, lazy, dots, protect_ids,
+                 plan$readers[i])
   }
   if (!inputs$multiple && !combine) return(read_one(1L))
   tables <- lapply(seq_along(inputs$paths), function(i) {
@@ -29,10 +38,7 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
 }
 
 .io_read_one <- function(file, format, sheet, book, sep, text_cols, na, na_given, cols,
-                         types, comment, lazy, dots, protect_ids) {
-  if (!is.character(comment) || length(comment) != 1L || is.na(comment)) {
-    stop("`comment` must be one literal line prefix, or an empty string.", call. = FALSE)
-  }
+                         types, comment, lazy, dots, protect_ids, engine) {
   if (!is.null(text_cols) && (!is.character(text_cols) || anyNA(text_cols) ||
       any(!nzchar(text_cols)) || anyDuplicated(text_cols))) {
     stop("`text_cols` must contain column names to keep as text.", call. = FALSE)
@@ -60,7 +66,7 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
     }
   } else {
     # One native scanner handles lazy text, Parquet, and strict whole-line comments.
-    if (lazy || format == "parquet" || nzchar(comment)) {
+    if (engine == "polars") {
       if (format == "parquet" && (!is.null(sep) || nzchar(comment) || na_given)) {
         stop("Parquet has stored types/nulls; sep/comment/na are text-only settings.", call. = FALSE)
       }
@@ -96,8 +102,12 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
       if (!is.null(args$col_select)) stop("Use `cols` or `col_select`, not both.", call. = FALSE)
       args$col_select <- cols
     }
-    x <- do.call(read_delim, args)
-    readr::stop_for_problems(x)
+    if (engine == "vroom") {
+      x <- .io_vroom(args)
+    } else {
+      x <- do.call(read_delim, args)
+      readr::stop_for_problems(x)
+    }
   }
   # text_cols/types refer to retained columns; an incorrect declaration is never ignored.
   if (length(setdiff(text_cols, names(x)))) stop("A `text_cols` column was not found.", call. = FALSE)

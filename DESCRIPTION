@@ -1,7 +1,7 @@
 Package: evanxlsx
 Type: Package
 Title: Simple Table Import, Export and Processing
-Version: 0.6.2
+Version: 0.7.0
 Authors@R: person("Evan", role = c("aut", "cre"),
     email = "104670239+lianglunping@users.noreply.github.com")
 Author: Evan [aut, cre]
@@ -28,6 +28,7 @@ Imports:
 Suggests:
     testthat (>= 3.2.0),
     xml2,
+    ps,
     duckplyr (>= 1.2.1),
     polars (>= 1.16.0),
     rlang (>= 1.1.0),

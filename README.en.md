@@ -57,6 +57,46 @@ delimiter and strict field counts, see the [worked example](README.md#reshape).
 
 ## 2. Input
 
+### Choosing a reader in 0.7.0
+
+Check the installed version first. The GitHub default branch may predate 0.7.0.
+A local source archive can be installed with
+`install.packages("evanxlsx_0.7.0.tar.gz", repos = NULL, type = "source")`
+after installing the required dependencies.
+
+```r
+x <- import("data.tsv", lazy = "auto", protect_ids = TRUE)
+preview <- if (inherits(x, "polars_lazy_frame")) {
+  as.data.frame(x$head(5)$collect())
+} else {
+  head(x, 5)
+}
+```
+
+With the default `lazy = FALSE`, a single ordinary text input gives a tibble.
+Below 100 MB the default reader is readr. From 100 MB it is vroom, usually
+with deferred character parsing. Keep the source unchanged while it is in use.
+Pin `engine = "readr"` or `"vroom"` with the default lazy setting to reproduce a
+specific read. Use `lazy = TRUE` to plan a Polars query regardless of size.
+
+With `lazy = "auto"`, a batch switches to Polars at an estimated 5,000 MB or
+earlier if available memory is limited. The optional ps package supplies a
+memory estimate. The full-table budget is one quarter of available memory,
+adjusted for column selection and halved for stacking multiple inputs.
+If memory is unknown, the threshold is at most 1,000 MB. These are heuristics.
+Gzip uses the larger of four times its size and its final size field, which
+can wrap at 4 GiB. Parquet uses four times its size. For known large or highly
+compressed inputs, choose `lazy = TRUE` explicitly. Adjust the limits with
+`options(evanxlsx.vroom_mb = 100, evanxlsx.lazy_mb = 5000)`.
+Use `quiet = TRUE` to suppress reader messages. Choose explicit types for
+identifiers and important measurements across backends.
+
+XLSX stays eager with openxlsx2. Parquet and line-prefix comments require Polars.
+If a lazy scan needs Polars and it is missing, import stops.
+See the [decision rules](README.md#auto-import) and [benchmark](validation/STATUS_0.7.0.md).
+
+### Basic input
+
 ```r
 df <- import("data.xlsx", sheet = "var")
 df <- import("data.csv", cols = c("Sample_ID", "rep1"),
