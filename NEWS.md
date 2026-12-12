@@ -1,3 +1,10 @@
+# evanxlsx 0.6.0
+
+- Read selected Excel worksheets or all of them with `sheet = NULL`. A worksheet called `all` remains addressable by name.
+- Read multiple local files as a named list, or stack compatible tables with `combine = TRUE` and optional source labels via `id`. Lazy stacks remain Polars queries.
+- Read and write gzip-compressed CSV, TSV and TXT while retaining overwrite protection.
+- Add a tested README walkthrough from lazy scans to filtered Parquet and an Excel summary.
+
 # evanxlsx 0.5.1
 
 - Add opt-in `protect_ids` for common identifier column names. Explicit declarations win.

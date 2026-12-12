@@ -1,13 +1,14 @@
 Package: evanxlsx
 Type: Package
 Title: Simple Table Import, Export and Processing
-Version: 0.5.1
+Version: 0.6.0
 Authors@R: person("Evan", role = c("aut", "cre"),
     email = "104670239+lianglunping@users.noreply.github.com")
 Author: Evan [aut, cre]
 Maintainer: Evan <104670239+lianglunping@users.noreply.github.com>
 Description: Imports and exports XLSX, TXT, TSV, CSV and Parquet through two
-    simple functions, with formatted Excel output and file protection. Optional 'polars' helpers provide
+    simple functions, including gzip text, batch imports, formatted Excel output
+    and file protection. Optional 'polars' helpers provide
     numeric summaries, non-destructive interquartile-range flags, strict text
     splitting and key validation through Tidy column selection. Does not
     upload data or install packages during use. Existing exports do not

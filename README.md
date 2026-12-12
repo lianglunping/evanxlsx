@@ -1,16 +1,20 @@
 # evanxlsx
 
-读入用 `import()`，输出用 `export()`；文件扩展名决定格式。支持 XLSX、TXT、TSV、CSV、Parquet。
+读入用 `import()`，输出用 `export()`。支持 Excel、CSV、TSV、TXT、gzip 压缩文本和 Parquet，格式由扩展名决定。
+
+[大文件从读取到导出](#lazy-guide) · [批量读取](#batch-guide) · [更新记录](NEWS.md)
 
 ## 1、包的安装
 
 ```r
 install.packages("remotes")
-remotes::install_github("lianglunping/evanxlsx", dependencies = NA, upgrade = "always")
+remotes::install_github("lianglunping/evanxlsx", dependencies = NA, upgrade = "never")
 library(evanxlsx)
 ```
 
-私有仓库需本机读取权限；`always` 可能更新必要依赖。普通读写不需要 Polars；**Parquet、延迟读取、行首注释和本包统计函数**需要安装一次可选包：
+上面的命令安装 GitHub 默认分支。用 `packageVersion("evanxlsx")` 确认版本。批量导入、gzip 读写和下方完整示例需要 **0.6.0 或以上**。手上已有源码包时，可用 `install.packages("evanxlsx_0.6.0.tar.gz", repos = NULL, type = "source")` 安装，需先装好 DESCRIPTION 中的依赖。
+
+普通 Excel 和文本读写无需 Polars。延迟读取、行首注释和 Parquet 需要 Polars，当前支持 1.16.0 至 2.0.0 之前的版本。本包统计函数还用到 rlang 和 tidyselect。下面的大文件示例用原生 Polars 和本包函数即可运行。第 4 节的 Tidy 写法另需 dplyr、tidyr 和 tidypolars。
 
 ```r
 install.packages(c("rlang", "tidyselect", "dplyr", "tidyr"))
@@ -52,7 +56,7 @@ annotated <- import("annotated.tsv", comment = "#",
 
 | 参数 | 常用写法 | 含义 |
 |---|---|---|
-| `cols` | `c("Sample_ID", "rep1")` 或 `c(1, 3)` | 选择列并按此顺序返回；不是先把编号读成数字再修复 |
+| `cols` | `c("Sample_ID", "rep1")` 或 `c(1, 3)` | 按名称或从 1 开始的位置选列，保持指定顺序，不允许重复 |
 | `types` | `c(Sample_ID="character", rep1="double")` | 指定数据类型：character、double/numeric、integer、logical、date（ISO日期） |
 | `protect_ids` | `TRUE` | 按列名保护编号，显式指定的类型优先，默认关闭 |
 | `text_cols` | `"Sample_ID"` | 保留旧版便捷写法，等价于将指定列设为 character |
@@ -62,21 +66,149 @@ annotated <- import("annotated.tsv", comment = "#",
 
 开启 `protect_ids = TRUE` 后，`id`、`code`、以空格、点、短横线或下划线分隔并以 ID 或 code 结尾的列（不区分大小写），以及以“编号”结尾的列按文本读取。其他命名请用 `text_cols`。Excel 中已经丢失的数字和仅靠显示格式补出的前导零无法还原。Excel 的命名类型转换遇到非法值会报告列名、数据行号（首条数据为 1）和原值。
 
-列类型是**数据类型**，不是Excel小数位显示格式。未指定的列由读取器推断，全缺失列不保证推断为字符；编号要在读入时指定 character。`types`/`text_cols` 请针对保留的列；类型冲突、找不到列或解析失败会报错，不伪装成缺失值。
+`types` 决定读入后的数据类型。Excel 的小数位显示由单元格格式控制。读取器会推断未指定的列，全缺失列的推断结果可能随格式而变。只对选中的列设置 `types` 或 `text_cols`。
 
-### 大文件：先不把整张表放进内存
+### 单个大文件的读法
 
-<!-- example: lazy -->
+<!-- example: single_lazy -->
 ```r
-q <- import("data.parquet", lazy = TRUE,
+q_base <- import("data.parquet", lazy = TRUE,
   cols = c("treatment", "rep1", "rep2"))
 q_csv <- import("data.csv", lazy = TRUE,
   types = c(Sample_ID = "character", rep1 = "double", rep2 = "double"))
 ```
 
-`lazy = TRUE` 支持 CSV/TSV/TXT/Parquet，返回原生 Polars 查询；仍可能读取表头、schema或少量样本用于推断。**XLSX 不支持真正的扫描式读取，会明确拒绝 `lazy = TRUE`**，不先整表加载再冒充延迟。XLSX选列保证输出选列，不保证其解压读取只访问这些列。
+<a id="batch-guide"></a>
 
-`comment` 与延迟文本读取共用 Polars 的行首注释解析，避免自行逐行过滤损坏多行字段。普通文本读取仍用 readr；自动类型推断和日期解析可能有后端差异，重要列用 `types` 明确。Parquet保存自身类型和null，不使用文本的sep/comment/na；Lazy模式保留原生类型，转tibble时长整数、Decimal和高精度时间可能以文本保真。`""` 与空Excel单元格回读仍可能合并成NA。
+### 多工作表、批量读取和压缩文件
+
+<!-- example: batch -->
+```r
+sheets <- import("data.xlsx", sheet = NULL)
+variants <- sheets[["var"]]
+selected <- import("data.xlsx", sheet = c("id83", "var"))
+
+export(df, "part_a.tsv.gz")
+export(df, "part_b.tsv.gz")
+files <- c(A = "part_a.tsv.gz", B = "part_b.tsv.gz")
+parts <- import(files, protect_ids = TRUE)
+joined <- import(files, combine = TRUE, id = "batch", protect_ids = TRUE)
+```
+
+- 读单张表用 `sheet = "var"` 或 `sheet = 1`，直接得到 tibble。选多张表用名称或位置向量，读全部用 `sheet = NULL`。返回的列表按指定顺序排列，只有一张表时用 `NULL` 也会得到列表。`sheet = "all"` 专指名为 all 的工作表。
+- 多个路径默认得到命名列表，`parts[["A"]]` 取第一批。示例为演示来源列将同一张表写了两份，实际分析请换成不同批次的文件。路径没有命名时使用文件名，遇到同名文件请像示例一样指定不同标签。多个 Excel 文件每个只选同一张工作表。
+- `combine = TRUE` 按输入顺序纵向合并。列名、顺序和类型必须一致，需要时用 `cols` 排好顺序、用 `types` 统一类型。`id` 指定新增来源列的名称，不能覆盖已有列。合并同一工作簿的多张表时，来源是工作表名。不同结构的表留在列表里分别处理。
+- `.csv.gz`、`.tsv.gz`、`.txt.gz` 可以直接读写。gzip 节省磁盘空间，按列筛选时仍可能需要解压大量数据。经常重复分析的明细建议先存为 Parquet。
+
+<a id="lazy-guide"></a>
+
+### 大文件读进来以后怎么做（lazy = TRUE）
+
+**先把筛选和计算写进查询，最后只把需要查看的小表取回 R。** `lazy = TRUE` 返回 Polars 的 LazyFrame，它保存读取哪个文件、选哪些列和如何计算。此时还没有一张可以直接用 `df[1:10, ]` 取值的 R 表。
+
+| 想做什么 | 对查询 `q` 的操作 | 什么时候读数据 |
+|---|---|---|
+| 查列名、类型和计算步骤 | `q$collect_schema()`、`q$explain()` | 可能读取文件头、元数据或部分记录 |
+| 预览 5 行 | `q$head(5)$collect()` | 执行预览，最多返回 5 行 |
+| 筛选、增加列、按组统计 | `q$filter(...)`、`mutate_row_stats()`、`summarise_numeric()` | 继续构造查询 |
+| 只看行数 | `q$select(pl$len())$collect()` | 执行计数，只返回一个值，可能扫描全表 |
+| 把小结果转成 R 表 | `as.data.frame(q$collect())` | 执行并把整个查询结果放进内存 |
+| 保存大量明细 | `export(q, "detail.parquet", collect = TRUE)` | 直接由 Polars 写出，省去转换为整张 R 表的步骤 |
+
+#### 第一步　准备能直接运行的例子
+
+以下代码块按顺序运行。用两个压缩文件模拟六份样本，每份有两次同单位的测量。`keep` 表示该记录是否通过前期检查。目标是保留通过检查且两次测量均有效的样本，先求每份样本的均值，再比较处理组。临时目录中的示例文件仅供练习，正式结果请选择长期保存的目录。
+
+<!-- example: lazy_setup -->
+```r
+library(evanxlsx)
+pl <- polars::pl
+folder <- tempfile("lazy_example_")
+dir.create(folder)
+paths <- c(first = file.path(folder, "first.tsv.gz"),
+           second = file.path(folder, "second.tsv.gz"))
+
+samples <- data.frame(
+  Sample_ID = sprintf("%04d", 1:6),
+  treatment = rep(c("A", "B"), each = 3),
+  keep = c(TRUE, TRUE, FALSE, TRUE, TRUE, TRUE),
+  rep1 = c(2, 4, 100, 6, 8, NA),
+  rep2 = c(4, NA, 102, 8, 10, NA)
+)
+first <- samples[1:3, ]
+second <- samples[4:6, ]
+rownames(first) <- rownames(second) <- NULL
+export(first, paths[[1]])
+export(second, paths[[2]])
+```
+
+#### 第二步　指定列和类型，确认读到的内容
+
+<!-- example: lazy -->
+```r
+q <- import(paths, lazy = TRUE, combine = TRUE, id = "batch",
+            cols = c("Sample_ID", "treatment", "keep", "rep1", "rep2"),
+            types = c(Sample_ID = "character", treatment = "character",
+                      keep = "logical", rep1 = "double", rep2 = "double"))
+q$collect_schema()
+preview <- as.data.frame(q$head(3)$collect())
+print(preview)
+```
+
+换成自己的文件时，单个路径也可以直接传给 `import()`。如果只需要一份文件，可以去掉 `combine` 和 `id`，后续选列也去掉 `batch`。多个文件若省略 `combine = TRUE`，则每个列表元素都是独立查询。先用 `parts_lazy <- import(paths, lazy = TRUE, protect_ids = TRUE)`，再用 `parts_lazy[["first"]]$head(3)$collect()` 查看第一批。
+
+预览里应能看到 `0001`、`0002`、`0003`。样本编号明确为字符，两次测量明确为双精度数。否则某批次可能被推断为 Int64，或整列缺失时被推断为文本。统计函数要求普通数值列，直接把长编号当测量值转成 double 会丢失精度。
+
+#### 第三步　筛选有效样本，计算每行均值
+
+<!-- example: lazy_filter -->
+```r
+eligible <- q$filter(pl$col("keep"))
+scored <- mutate_row_stats(eligible, c(rep1, rep2))
+detail <- scored$filter(
+  (pl$col("row_n") == 2L) & pl$col("row_mean")$is_finite()
+)$select("Sample_ID", "treatment", "batch", "row_n", "row_mean")
+
+cat(eligible$explain(), "\n")
+n_kept <- as.data.frame(detail$select(pl$len()$alias("n"))$collect())
+print(n_kept)
+```
+
+`row_n` 统计每行有限的测量值个数，`row_mean` 是这行测量值的均值。样本 0003 未通过检查，0002 只有一次测量，0006 两次均缺失。按本例的纳入条件，6 份样本中保留 3 份，均值依次为 3、7、9。实际分析请按实验设计确定至少需要几次有效测量。
+
+`explain()` 用来查看选列、筛选、计算的执行计划。预览和计数各自会执行查询。只想导出时可以跳过这两步。
+
+#### 第四步　把明细存为 Parquet，重新打开后按组统计
+
+<!-- example: lazy_parquet -->
+```r
+detail_file <- file.path(folder, "detail.parquet")
+export(detail, detail_file, collect = TRUE)
+saved <- import(detail_file, lazy = TRUE)
+
+by_treatment <- summarise_numeric(saved, row_mean, .by = treatment)
+small <- as.data.frame(by_treatment$collect())
+print(small[c("treatment", "row_mean__n_valid", "row_mean__mean", "row_mean__sd")])
+export(small, file.path(folder, "summary.xlsx"))
+print(folder)
+```
+
+这里统计的是**每组的样本均值**，每份样本贡献一个值。预期结果如下，组别顺序不影响数值。
+
+| 处理组 | 有效样本数 | 均值 | 样本标准差 |
+|---|---:|---:|---:|
+| A | 1 | 3 | NA |
+| B | 2 | 8 | 1.4142 |
+
+只有一个样本的组无法估计样本标准差。写出的 Excel 还保留中位数、四分位数和缺失计数等列。若只需要汇总表，第三步后可直接对 `detail` 调用 `summarise_numeric()`，省去中间文件。
+
+#### 哪些操作容易占满内存
+
+- **先限制行数，再取回结果。** `q$head(5)$collect()` 只返回 5 行。`q$collect()$head(5)` 会先计算完整结果。先做全局排序、连接或分组时，即使最终只显示几行也可能消耗大量内存。
+- **区分执行和转换。** `q$collect()` 得到内存中的 Polars DataFrame，`as.data.frame()` 才转为 R 表。`export(..., collect = TRUE)` 允许导出时执行查询。Parquet 可直接写盘，CSV、TSV、TXT、gzip 文本和 Excel 导出会把结果转到内存中。Excel 每张表最多容纳 1,048,575 行数据，另有一行表头。
+- **重复分析时保留中间文件。** 多次 `collect()` 或导出可能重复扫描。原查询仍然依赖原文件，在最后一次执行完成前请勿修改、移动或删除它们。上例的 `saved` 只依赖新写出的 Parquet，原来的 `q` 和 `detail` 仍指向两个压缩文件。
+- **检查在执行时才出现的错误。** 预览成功只说明前几行可读。后面的异常文本可能在完整统计或导出时才报错。先单独读出有问题的批次，把可疑列暂时声明为 `"character"` 来核对原值。确认缺失标记后再设置 `na`，不要把所有错误都当作缺失。
+- **选对输入格式。** CSV、TSV、TXT 及其 gzip 文件和 Parquet 可延迟读取。XLSX 需要先普通读取后再转换，选列也不能保证只解压选中列。无法在内存中打开的工作簿，建议从上游直接导出文本或 Parquet。Parquet 自带类型和缺失值信息，不接受 `sep`、`comment` 或 `na`。
 
 ## 3、数据输出
 
@@ -100,7 +232,7 @@ XLSX默认统一Times New Roman、11磅、居中、NA留空、冻结首行、三
 
 <!-- example: query_export -->
 ```r
-export(q, "query.parquet", collect = TRUE)
+export(q_base, "query.parquet", collect = TRUE)
 ```
 
 对延迟对象 `collect = TRUE` 是执行许可。Parquet直接调用Polars写入结果，不先转R表格；默认zstd压缩，可用 `compression = "snappy"`。CSV/TSV/XLSX仍需要物化结果，不承诺恒定内存。查询中的排序/连接也可能用较多内存；不要把“延迟”理解为不做磁盘读取或无限内存容量。
@@ -163,18 +295,21 @@ report <- bind_rows(clean, mean_row, sd_row)
 
 这是面向阅读的结果表，不再作为原始观测参加统计。汇总行未给出的treatment/note等列为NA；没有自动对字符串、ID或不同量纲混合求平均。全缺失时普通R均值可为NaN，导出按缺失处理。
 
-### 4.5 延迟查询也可以继续处理
+### 4.5 用 dplyr 语法继续处理延迟查询
+
+这里接着第 2 节的 `q_base` 操作。tidypolars 负责把支持的 dplyr 操作转为 Polars 查询。下面临时关闭自动转回 R 的选项，遇到不支持的写法时及时报错。
 
 <!-- example: lazy_process -->
 ```r
 library(tidypolars)
-options(tidypolars_unknown_args = "error", tidypolars_fallback_to_r = FALSE)
-lazy_summary <- q |>
+old_options <- options(tidypolars_unknown_args = "error", tidypolars_fallback_to_r = FALSE)
+lazy_summary <- q_base |>
   filter(rep1 > 0) |>
   summarise_numeric(c(rep1, rep2), .by = treatment)
 export(lazy_summary, "lazy_summary.parquet", collect = TRUE)
+options(old_options)
 ```
 
-加载tidypolars不会把普通tibble自动改成Polars；延迟路径从 `import(..., lazy=TRUE)` 开始。本包汇总/行统计明确把NaN和null视作缺失；不能据此假设所有第三方Tidy动词完全等同R。`separate_strict()`、`assert_unique_keys()`保留，拆列/键校验对延迟输入仍需明确 `collect=TRUE`。输入已有group_by状态时先ungroup，再用本包函数的`.by`。
+加载 tidypolars 后，普通 tibble 仍按 R 的方式处理。延迟分析从 `import(..., lazy = TRUE)` 开始。本包的汇总和行统计将 NaN 和 null 视为缺失，其他 Tidy 函数的处理方式可能不同。对延迟输入执行 `separate_strict()` 或 `assert_unique_keys()` 时，需要显式指定 `collect = TRUE`。如果已使用 `group_by()`，请先 `ungroup()` 再用本包函数的 `.by` 分组。
 
-[English](README.en.md) · [函数参数](man) · [详细规则与实测范围](validation/STATUS_0.5.0.md)
+[English](README.en.md) · [函数参数](man) · [0.6.0 验收记录](validation/STATUS_0.6.0.md)

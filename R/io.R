@@ -2,13 +2,34 @@
 #' @export
 import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
                    cols = NULL, types = NULL, comment = "", lazy = FALSE, ...,
-                   protect_ids = FALSE) {
-  format <- .io_format(file)
+                   protect_ids = FALSE, combine = FALSE, id = NULL) {
   .check_flag(lazy, "lazy")
   .check_flag(protect_ids, "protect_ids")
+  .check_flag(combine, "combine")
+  if (!is.null(id)) {
+    .check_string(id, "id")
+    if (!combine) stop("Set `combine = TRUE` to add a source column.", call. = FALSE)
+  }
   .io_check_cols(cols)
-  file <- path.expand(file)
-  if (!file.exists(file) || dir.exists(file)) stop("Input file does not exist.", call. = FALSE)
+  inputs <- .io_inputs(file, sheet, !missing(sheet), lazy)
+  na_given <- !missing(na)
+  dots <- list(...)
+  read_one <- function(i) {
+    .io_read_one(inputs$paths[i], inputs$formats[i], inputs$sheets[i], inputs$book,
+                 sep, text_cols, na, na_given, cols, types, comment, lazy, dots, protect_ids)
+  }
+  if (!inputs$multiple && !combine) return(read_one(1L))
+  tables <- lapply(seq_along(inputs$paths), function(i) {
+    tryCatch(read_one(i), error = function(e) {
+      stop(inputs$labels[i], ": ", conditionMessage(e), call. = FALSE)
+    })
+  })
+  names(tables) <- inputs$labels
+  if (combine) .io_stack(tables, id, lazy) else tables
+}
+
+.io_read_one <- function(file, format, sheet, book, sep, text_cols, na, na_given, cols,
+                         types, comment, lazy, dots, protect_ids) {
   if (!is.character(comment) || length(comment) != 1L || is.na(comment)) {
     stop("`comment` must be one literal line prefix, or an empty string.", call. = FALSE)
   }
@@ -20,17 +41,17 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
   legacy_types <- format == "xlsx" && is.numeric(types)
   if (!legacy_types) types <- .io_types(types, text_cols)
   if (format == "xlsx") {
-    if (lazy) stop("XLSX has no scan backend; use `lazy = FALSE` or convert to Parquet first.", call. = FALSE)
     if (!is.null(sep) || nzchar(comment)) stop("`sep` and `comment` are only for text files.", call. = FALSE)
     args <- .io_args(list(file = file, sheet = sheet, na = na,
-                          skip_empty_rows = FALSE, skip_empty_cols = FALSE), list(...))
+                          skip_empty_rows = FALSE, skip_empty_cols = FALSE), dots)
     if (legacy_types) {
       if (protect_ids) stop("Use named types with protect_ids.", call. = FALSE)
       args$types <- types
       if (length(text_cols)) args$types[text_cols] <- 0
     }
     # Let the workbook decode date styles before validating individual columns.
-    if (!legacy_types && any(types == "date")) args$file <- openxlsx2::wb_load(file)
+    if (!is.null(book)) args$file <- book
+    else if (!legacy_types && any(types == "date")) args$file <- openxlsx2::wb_load(file)
     x <- do.call(openxlsx2::wb_to_df, args)
     if (!is.null(cols)) x <- x[.io_columns(cols, names(x))]
     if (!legacy_types) {
@@ -38,13 +59,12 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
       x <- .io_finish_types(x, types, args$file)
     }
   } else {
-    if (!missing(sheet)) stop("`sheet` is only for XLSX files.", call. = FALSE)
     # One native scanner handles lazy text, Parquet, and strict whole-line comments.
     if (lazy || format == "parquet" || nzchar(comment)) {
-      if (format == "parquet" && (!is.null(sep) || nzchar(comment) || !missing(na))) {
+      if (format == "parquet" && (!is.null(sep) || nzchar(comment) || na_given)) {
         stop("Parquet has stored types/nulls; sep/comment/na are text-only settings.", call. = FALSE)
       }
-      q <- .io_scan(file, format, sep, cols, types, comment, na, list(...), protect_ids)
+      q <- .io_scan(file, format, sep, cols, types, comment, na, dots, protect_ids)
       if (lazy) return(q)
       schema <- q$collect_schema()
       meta <- list(names = names(schema), types = vapply(schema, function(d)
@@ -55,7 +75,7 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
     args <- .io_args(list(file = file, delim = .io_sep(format, sep), na = na,
                           show_col_types = FALSE, progress = FALSE, lazy = FALSE,
                           trim_ws = FALSE, skip_empty_rows = FALSE,
-                          name_repair = "check_unique"), list(...))
+                          name_repair = "check_unique"), dots)
     if (protect_ids) {
       if (!is.null(args$col_types)) stop("Use named types with protect_ids.", call. = FALSE)
       header <- args
@@ -108,7 +128,8 @@ export <- function(x, file, sheet = "Sheet1", sep = NULL, overwrite = FALSE,
   allowed <- setdiff(names(formals(readr::write_delim)), c("x", "file", "append"))
   if (length(setdiff(names(args), allowed))) stop("Unsupported text output argument; sheet/font/append are not text settings.", call. = FALSE)
   x <- .io_frame(x, collect)
-  tmp <- tempfile(".evanxlsx-", tmpdir = dirname(file), fileext = paste0(".", format))
+  suffix <- if (grepl("[.]gz$", file, ignore.case = TRUE)) ".gz" else ""
+  tmp <- tempfile(".evanxlsx-", tmpdir = dirname(file), fileext = paste0(".", format, suffix))
   remove_tmp <- TRUE
   on.exit(if (remove_tmp) unlink(tmp), add = TRUE)
   do.call(readr::write_delim, c(list(x = x, file = tmp), args))
@@ -121,6 +142,11 @@ export <- function(x, file, sheet = "Sheet1", sep = NULL, overwrite = FALSE,
 .io_format <- function(file) {
   .check_string(file, "file")
   ext <- tolower(tools::file_ext(file))
+  if (ext == "gz") {
+    ext <- tolower(tools::file_ext(tools::file_path_sans_ext(file)))
+    if (!ext %in% c("csv", "tsv", "txt")) stop("Use .csv.gz, .tsv.gz or .txt.gz.", call. = FALSE)
+    return(ext)
+  }
   if (!ext %in% c("xlsx", "txt", "tsv", "csv", "parquet")) stop("Use .xlsx, .txt, .tsv, .csv or .parquet.", call. = FALSE)
   ext
 }

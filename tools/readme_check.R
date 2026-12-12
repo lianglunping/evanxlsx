@@ -23,7 +23,23 @@ local({
     results <- rbind(results,data.frame(example=text[i],status="PASS"))
     write.csv(results,"examples.csv",row.names=FALSE)
   }
-  stopifnot(nrow(results)==11L,
+  detail <- evanxlsx::import(env$detail_file)
+  checked <- evanxlsx::import(file.path(env$folder, "summary.xlsx"))
+  checked <- checked[order(checked$treatment), ]
+  stopifnot(nrow(results)==16L,
+    identical(names(env$sheets), c("var", "id83")),
+    identical(names(env$selected), c("id83", "var")),
+    identical(env$joined$batch, rep(c("A","B"), each=nrow(d))),
+    inherits(env$q_base, "polars_lazy_frame"), inherits(env$q_csv, "polars_lazy_frame"),
+    inherits(env$detail, "polars_lazy_frame"), inherits(env$by_treatment, "polars_lazy_frame"),
+    identical(env$preview$Sample_ID, c("0001","0002","0003")),
+    env$n_kept$n == 3,
+    identical(detail$Sample_ID, c("0001","0004","0005")),
+    identical(detail$batch, c("first","second","second")),
+    all(detail$row_n == 2), all(detail$row_mean == c(3,7,9)),
+    identical(checked$treatment, c("A","B")), all(checked$row_mean__n_valid == c(1,2)),
+    all(checked$row_mean__mean == c(3,8)), is.na(checked$row_mean__sd[1]),
+    abs(checked$row_mean__sd[2] - sqrt(2)) < 1e-12,
     identical(env$picked$Sample_ID,d$Sample_ID),
     identical(env$annotated$Sample_ID,d$Sample_ID),
     inherits(env$q,"polars_lazy_frame"),

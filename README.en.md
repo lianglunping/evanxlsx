@@ -6,11 +6,11 @@ One `import()` and one `export()` for XLSX, TXT, TSV, CSV and Parquet. [中文](
 
 ```r
 install.packages("remotes")
-remotes::install_github("lianglunping/evanxlsx", dependencies = NA, upgrade = "always")
+remotes::install_github("lianglunping/evanxlsx", dependencies = NA, upgrade = "never")
 library(evanxlsx)
 ```
 
-Private access needs a local credential; `always` may upgrade required dependencies. Install polars separately for Parquet, native lazy queries and line-prefix comments. The optional statistics need rlang/tidyselect; compose Tidy verbs with tidypolars. No installation occurs during data operations.
+Check `packageVersion("evanxlsx")` before using the 0.6.0 batch and gzip features. Install Polars (>= 1.16.0, < 2.0.0) separately for Parquet, native lazy queries and line-prefix comments. The optional statistics need rlang/tidyselect; compose Tidy verbs with tidypolars. No installation occurs during data operations.
 
 ## 2. Input
 
@@ -23,6 +23,31 @@ q <- import("data.parquet", lazy = TRUE)
 ```
 
 Ordinary imports return tibbles; native lazy text/Parquet imports return Polars LazyFrames. XLSX rejects lazy=TRUE rather than materializing first. Types: character, double/numeric, integer, logical, date. `text_cols` remains a shortcut for identifiers. Names or positive positions select/reorder columns; XLSX selection is not a sparse-memory guarantee. `comment` uses Polars to skip prefix comment records, without truncating hashes within data fields. Automatic type inference is backend-specific: declare important types. Metadata/schema inference still reads data; lazy does not mean zero I/O. Parquet uses stored nulls and schemas, not textual separators or missing tokens.
+
+### Batch input and identifier protection
+
+Use `sheet = NULL` to read all worksheets as a named list, or `sheet = c("B", "A")` to select and order them. The literal name `"all"` refers to that one worksheet. A file vector also yields a list. To stack inputs, use `combine = TRUE` with matching column names, order and types. The optional `id` column records sheet names, explicit file labels or basenames. Read and write .csv.gz, .tsv.gz or .txt.gz directly.
+
+Use `protect_ids = TRUE` to keep id and code columns as text, including separated suffixes such as Sample_ID. Explicit types take precedence. For other identifiers use `text_cols`. Numeric Excel cells cannot recover lost leading zeros. Invalid named Excel conversions report the column, data row and original value.
+
+### Working with a large result
+
+```r
+pl <- polars::pl
+q <- import(c(A = "a.tsv.gz", B = "b.tsv.gz"), lazy = TRUE,
+            combine = TRUE, id = "batch",
+            types = c(Sample_ID = "character", value = "double"))
+q$collect_schema()
+detail <- q$filter(pl$col("value")$is_finite())
+preview <- as.data.frame(detail$head(5)$collect())
+export(detail, "detail.parquet", collect = TRUE)
+saved <- import("detail.parquet", lazy = TRUE)
+stats <- summarise_numeric(saved, value, .by = batch)
+small <- as.data.frame(stats$collect())
+export(small, "summary.xlsx")
+```
+
+Inspect the plan with `q$explain()`. Limit rows before collecting. Files must stay available until the original query finishes. Each execution may repeat a scan. Saving a Parquet intermediate lets later queries read that file directly. Text compression, grouping, sorting and joins can still require substantial memory. See the [worked example with expected values](README.md#lazy-guide).
 
 ## 3. Output
 
