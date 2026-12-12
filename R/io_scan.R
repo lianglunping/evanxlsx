@@ -16,11 +16,24 @@
   types
 }
 
-.io_columns <- function(cols, names) {
-  if (is.null(cols)) return(seq_along(names))
-  if (!length(cols) || anyNA(cols) || anyDuplicated(cols) || !is.null(base::names(cols))) {
+.io_protect <- function(types, nm) {
+  ids <- grep("(^|[._ -])(id|code)$|\u7f16\u53f7$", nm, ignore.case = TRUE, value = TRUE)
+  types[setdiff(ids, names(types))] <- "character"
+  types
+}
+
+.io_check_cols <- function(cols) {
+  if (is.null(cols)) return(invisible(NULL))
+  if (!length(cols) || !is.null(dim(cols)) || anyNA(cols) || anyDuplicated(cols) ||
+      !is.null(names(cols)) || !(is.character(cols) || is.numeric(cols)) ||
+      (is.character(cols) && any(!nzchar(cols))) ||
+      (is.numeric(cols) && any(!is.finite(cols) | cols < 1 | cols != trunc(cols)))) {
     stop("`cols` must be unique column names or positive column numbers.", call. = FALSE)
   }
+}
+
+.io_columns <- function(cols, names) {
+  if (is.null(cols)) return(seq_along(names))
   idx <- if (is.character(cols)) match(cols, names) else cols
   if (!is.numeric(idx) || anyNA(idx) || any(idx != trunc(idx) | idx < 1 | idx > length(names))) {
     stop("A selected column was not found; use names or positive column numbers.", call. = FALSE)
@@ -28,14 +41,54 @@
   as.integer(idx)
 }
 
-.io_finish_types <- function(x, types) {
+# Apply declared types only after checking the source cells for conversion loss.
+.io_finish_types <- function(x, types, workbook) {
   if (length(setdiff(names(types), names(x)))) stop("A `types` column was not found.", call. = FALSE)
-  for (nm in names(types)[types == "integer"]) {
+  for (nm in names(types)) {
     v <- x[[nm]]
-    if (any(!is.na(v) & (!is.finite(v) | v != trunc(v) | abs(v) > .Machine$integer.max))) {
-      stop("Integer conversion would lose a value in column: ", nm, call. = FALSE)
+    type <- types[[nm]]
+    fail <- function(bad, reason) {
+      i <- which(bad)[1L]
+      stop(sprintf("%s in column '%s', data row %d: %s", reason, nm, i, as.character(v[i])),
+           call. = FALSE)
     }
-    x[[nm]] <- as.integer(v)
+    if (type == "character") {
+      value <- as.character(v)
+      if (is.numeric(v)) {
+        whole <- is.finite(v) & v == trunc(v)
+        value[whole] <- sprintf("%.0f", v[whole])
+      }
+    } else if (type == "date") {
+      if (inherits(v, "Date")) next
+      if (is.numeric(v)) {
+        bad <- !is.na(v) & (!is.finite(v) | v != trunc(v))
+        if (any(bad)) fail(bad, "Invalid Excel day")
+        use_1904 <- any(grepl('date1904="(1|true)"', workbook$workbook$workbookPr,
+                              ignore.case = TRUE))
+        origin <- if (use_1904) "1904-01-01" else "1900-01-01"
+        value <- openxlsx2::convert_date(v, origin = origin)
+      } else {
+        text <- as.character(v)
+        value <- as.Date(text, format = "%Y-%m-%d")
+        value[!grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", text)] <- NA
+      }
+    } else if (type == "logical") {
+      text <- toupper(as.character(v))
+      value <- rep(NA, length(v))
+      value[text %in% c("TRUE", "T", "1")] <- TRUE
+      value[text %in% c("FALSE", "F", "0")] <- FALSE
+    } else {
+      value <- suppressWarnings(as.double(v))
+      if (type == "integer") {
+        bad <- !is.na(value) & (!is.finite(value) | value != trunc(value) |
+                                abs(value) > .Machine$integer.max)
+        if (any(bad)) fail(bad, "Integer conversion would lose a value")
+        value <- as.integer(value)
+      }
+    }
+    bad <- !is.na(v) & is.na(value)
+    if (any(bad)) fail(bad, paste("Cannot parse", type))
+    x[[nm]] <- value
   }
   x
 }
@@ -46,22 +99,35 @@
   polars::pl
 }
 
-.io_scan <- function(file, format, sep, cols, types, comment, na, dots) {
+.io_scan <- function(file, format, sep, cols, types, comment, na, dots, protect_ids) {
   pl <- .io_polars()
   dtypes <- list(character = pl$String, double = pl$Float64, integer = pl$Int32,
                  logical = pl$Boolean, date = pl$Date)
-  schema <- lapply(types, function(t) dtypes[[t]])
+  if (protect_ids && length(intersect(names(dots), c("schema", "schema_overrides", "source")))) {
+    stop("Use named types with protect_ids.", call. = FALSE)
+  }
   if (format == "parquet") {
-    q <- do.call(pl$scan_parquet, .io_args(list(source = file), dots))
+    q <- do.call(pl$scan_parquet, .io_args(list(source = file, glob = FALSE), dots))
+    if (protect_ids) {
+      nm <- names(q$collect_schema())
+      types <- .io_protect(types, nm[.io_columns(cols, nm)])
+    }
+    schema <- lapply(types, function(t) dtypes[[t]])
   } else {
-    args <- .io_args(list(source = file, separator = .io_sep(format, sep),
+    args <- .io_args(list(source = file, glob = FALSE, separator = .io_sep(format, sep),
       comment_prefix = if (nzchar(comment)) comment else NULL,
-      schema_overrides = if (length(schema)) schema else NULL,
       null_values = na, empty_string_is_null = "" %in% na,
       infer_schema_length = 1000L, infer_schema_files = 10L), dots)
+    if (protect_ids) {
+      header <- args
+      header$infer_schema <- FALSE
+      nm <- names(do.call(pl$scan_csv, header)$collect_schema())
+      types <- .io_protect(types, nm[.io_columns(cols, nm)])
+    }
     if (length(types) && "schema_overrides" %in% names(dots)) {
       stop("Use `types` or `schema_overrides`, not both.", call. = FALSE)
     }
+    if (length(types)) args$schema_overrides <- lapply(types, function(t) dtypes[[t]])
     q <- do.call(pl$scan_csv, args)
   }
   stored <- q$collect_schema()

@@ -54,10 +54,13 @@ annotated <- import("annotated.tsv", comment = "#",
 |---|---|---|
 | `cols` | `c("Sample_ID", "rep1")` 或 `c(1, 3)` | 选择列并按此顺序返回；不是先把编号读成数字再修复 |
 | `types` | `c(Sample_ID="character", rep1="double")` | 指定数据类型：character、double/numeric、integer、logical、date（ISO日期） |
+| `protect_ids` | `TRUE` | 按列名保护编号，显式指定的类型优先，默认关闭 |
 | `text_cols` | `"Sample_ID"` | 保留旧版便捷写法，等价于将指定列设为 character |
 | `comment` | `"#"` | 只跳过行首以此字面前缀开头的注释记录；字段内部的 `gene#tag` 不截断，引用字段中的换行不自行拆分 |
 | `na` | `c("", "NA")` | 只有明确列出的文本才当缺失；默认只有空白，文本 `"NA"` 默认保留 |
 | `lazy` | `TRUE` | 返回 Polars LazyFrame，先构造查询，执行时才读取完整所需数据 |
+
+开启 `protect_ids = TRUE` 后，`id`、`code`、以空格、点、短横线或下划线分隔并以 ID 或 code 结尾的列（不区分大小写），以及以“编号”结尾的列按文本读取。其他命名请用 `text_cols`。Excel 中已经丢失的数字和仅靠显示格式补出的前导零无法还原。Excel 的命名类型转换遇到非法值会报告列名、数据行号（首条数据为 1）和原值。
 
 列类型是**数据类型**，不是Excel小数位显示格式。未指定的列由读取器推断，全缺失列不保证推断为字符；编号要在读入时指定 character。`types`/`text_cols` 请针对保留的列；类型冲突、找不到列或解析失败会报错，不伪装成缺失值。
 

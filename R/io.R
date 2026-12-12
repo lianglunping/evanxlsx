@@ -1,9 +1,12 @@
 #' Read common tables, optionally as a Polars lazy query
 #' @export
 import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
-                   cols = NULL, types = NULL, comment = "", lazy = FALSE, ...) {
+                   cols = NULL, types = NULL, comment = "", lazy = FALSE, ...,
+                   protect_ids = FALSE) {
   format <- .io_format(file)
   .check_flag(lazy, "lazy")
+  .check_flag(protect_ids, "protect_ids")
+  .io_check_cols(cols)
   file <- path.expand(file)
   if (!file.exists(file) || dir.exists(file)) stop("Input file does not exist.", call. = FALSE)
   if (!is.character(comment) || length(comment) != 1L || is.na(comment)) {
@@ -21,13 +24,19 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
     if (!is.null(sep) || nzchar(comment)) stop("`sep` and `comment` are only for text files.", call. = FALSE)
     args <- .io_args(list(file = file, sheet = sheet, na = na,
                           skip_empty_rows = FALSE, skip_empty_cols = FALSE), list(...))
-    if (length(types)) {
-      codes <- c(character = 0, double = 1, integer = 1, logical = 4, date = 2)
-      args$types <- if (legacy_types) types else stats::setNames(unname(codes[types]), names(types))
+    if (legacy_types) {
+      if (protect_ids) stop("Use named types with protect_ids.", call. = FALSE)
+      args$types <- types
+      if (length(text_cols)) args$types[text_cols] <- 0
     }
-    if (length(text_cols)) args$types[text_cols] <- 0
+    # Let the workbook decode date styles before validating individual columns.
+    if (!legacy_types && any(types == "date")) args$file <- openxlsx2::wb_load(file)
     x <- do.call(openxlsx2::wb_to_df, args)
-    if (!legacy_types) x <- .io_finish_types(x, types)
+    if (!is.null(cols)) x <- x[.io_columns(cols, names(x))]
+    if (!legacy_types) {
+      if (protect_ids) types <- .io_protect(types, names(x))
+      x <- .io_finish_types(x, types, args$file)
+    }
   } else {
     if (!missing(sheet)) stop("`sheet` is only for XLSX files.", call. = FALSE)
     # One native scanner handles lazy text, Parquet, and strict whole-line comments.
@@ -35,7 +44,7 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
       if (format == "parquet" && (!is.null(sep) || nzchar(comment) || !missing(na))) {
         stop("Parquet has stored types/nulls; sep/comment/na are text-only settings.", call. = FALSE)
       }
-      q <- .io_scan(file, format, sep, cols, types, comment, na, list(...))
+      q <- .io_scan(file, format, sep, cols, types, comment, na, list(...), protect_ids)
       if (lazy) return(q)
       schema <- q$collect_schema()
       meta <- list(names = names(schema), types = vapply(schema, function(d)
@@ -47,6 +56,13 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
                           show_col_types = FALSE, progress = FALSE, lazy = FALSE,
                           trim_ws = FALSE, skip_empty_rows = FALSE,
                           name_repair = "check_unique"), list(...))
+    if (protect_ids) {
+      if (!is.null(args$col_types)) stop("Use named types with protect_ids.", call. = FALSE)
+      header <- args
+      header$n_max <- 0L
+      nm <- names(do.call(readr::read_delim, header))
+      types <- .io_protect(types, nm[.io_columns(cols, nm)])
+    }
     if (length(types)) {
       if (!is.null(args$col_types)) stop("Use `types`/`text_cols` or `col_types`, not both.", call. = FALSE)
       readers <- list(character = readr::col_character, double = readr::col_double,
@@ -60,7 +76,6 @@ import <- function(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
     x <- do.call(readr::read_delim, args)
     readr::stop_for_problems(x)
   }
-  if (!is.null(cols) && format == "xlsx") x <- x[.io_columns(cols, names(x))]
   # text_cols/types refer to retained columns; an incorrect declaration is never ignored.
   if (length(setdiff(text_cols, names(x)))) stop("A `text_cols` column was not found.", call. = FALSE)
   if (length(setdiff(names(types), names(x)))) stop("A `types` column was not found in the selected data.", call. = FALSE)

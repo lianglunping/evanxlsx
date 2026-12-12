@@ -1,3 +1,9 @@
+# evanxlsx 0.5.1
+
+- Add opt-in `protect_ids` for common identifier column names. Explicit declarations win.
+- Validate named XLSX conversions, handle ISO strings and native dates and identify invalid cells.
+- Reject invalid column selections consistently across readers.
+
 # evanxlsx 0.5.0
 
 - Keep two IO entry points; add cols, named types, prefix-only comment and lazy import options.
@@ -26,6 +32,6 @@
 
 - Fix literal temporal selection and improve rowname warnings, formatting isolation and file recovery.
 
-# Earlier versions
+## Earlier versions
 
 Full historical release notes and validation records remain in Git history.

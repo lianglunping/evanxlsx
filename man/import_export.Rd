@@ -4,7 +4,8 @@
 \title{Import and Export Common Table Files}
 \usage{
 import(file, sheet = 1, sep = NULL, text_cols = NULL, na = "",
-       cols = NULL, types = NULL, comment = "", lazy = FALSE, ...)
+       cols = NULL, types = NULL, comment = "", lazy = FALSE, ...,
+       protect_ids = FALSE)
 export(x, file, sheet = "Sheet1", sep = NULL, overwrite = FALSE,
        collect = FALSE, na = "", ...)
 }
@@ -17,6 +18,7 @@ export(x, file, sheet = "Sheet1", sep = NULL, overwrite = FALSE,
 \item{na}{Text values treated as missing on import, or a single missing marker on text export. Default empty string. Parquet uses native nulls and rejects this text setting.}
 \item{cols}{Character vector of column names or positive positions, in desired output order; default all. XLSX reads before subsetting, not a sparse scanner.}
 \item{types}{Named character vector: character, double (alias numeric), integer, logical or date. ISO dates for text input. Applies to retained columns. Legacy numeric openxlsx2 type codes still work for XLSX. Inference is not lossless for arbitrary IDs: declare those character. Parquet floating-to-integer casts are refused until explicitly handled upstream.}
+\item{protect_ids}{Opt in to treating columns named id or code, those ending in these words after a space, dot, hyphen or underscore (case insensitive), or ending in Chinese bianhao as text. Explicit named types take precedence. This cannot reconstruct digits lost before import.}
 \item{comment}{Literal prefix of text comment records, e.g. \code{"#"}. Empty disables comments. Uses the optional Polars scanner for prefix-only semantics, not readr's inline-comment truncation. Quoted content is parsed by the backend, not filtered by an R line loop.}
 \item{lazy}{TRUE returns a native Polars LazyFrame for text/Parquet. Schema lookup can read headers or sample records. XLSX rejects TRUE. FALSE returns a tibble.}
 \item{overwrite}{FALSE by default; TRUE backs up and replaces a whole file, not a single worksheet.}
