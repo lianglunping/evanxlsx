@@ -1,3 +1,10 @@
+# evanxlsx 0.6.2
+
+- Re-export pivot_longer(), pivot_wider(), separate(), drop_na(), replace_na(),
+  str_detect() and str_replace_all(). tidyr and stringr are now required.
+- Add worked examples for checking sample labels and preserving missing
+  measurements when converting between wide and long tables.
+
 # evanxlsx 0.6.1
 
 - Re-export 25 dplyr verbs and helpers plus vroom(). Both packages are now required. Use stats::filter() for time-series filtering.

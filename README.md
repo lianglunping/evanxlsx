@@ -2,7 +2,7 @@
 
 读入用 `import()`，输出用 `export()`。支持 Excel、CSV、TSV、TXT、gzip 压缩文本和 Parquet，格式由扩展名决定。
 
-[常用函数](#table-verbs) · [大文件从读取到导出](#lazy-guide) · [批量读取](#batch-guide) · [更新记录](NEWS.md)
+[常用函数](#table-verbs) · [拆列与长宽转换](#reshape) · [大文件从读取到导出](#lazy-guide) · [批量读取](#batch-guide) · [更新记录](NEWS.md)
 
 ## 1、包的安装
 
@@ -12,12 +12,12 @@ remotes::install_github("lianglunping/evanxlsx", dependencies = NA, upgrade = "n
 library(evanxlsx)
 ```
 
-上面的命令安装 GitHub 默认分支。用 `packageVersion("evanxlsx")` 确认版本。批量导入和 gzip 读写需要 0.6.0 或以上。直接使用下列常用函数需要 **0.6.1 或以上**。手上已有源码包时，可用 `install.packages("evanxlsx_0.6.1.tar.gz", repos = NULL, type = "source")` 安装，需先装好 DESCRIPTION 中的依赖。
+上面的命令安装 GitHub 默认分支。用 `packageVersion("evanxlsx")` 确认版本。批量导入和 gzip 读写需要 0.6.0 或以上。直接使用下列全部常用函数需要 **0.6.2 或以上**。手上已有源码包时，可用 `install.packages("evanxlsx_0.6.2.tar.gz", repos = NULL, type = "source")` 安装，需先装好 DESCRIPTION 中的依赖。
 
-普通 Excel 和文本读写无需 Polars。延迟读取、行首注释和 Parquet 需要 Polars，当前支持 1.16.0 至 2.0.0 之前的版本。本包统计函数还用到 rlang 和 tidyselect。下面的大文件示例用原生 Polars 和本包函数即可运行。dplyr 和 vroom 随本包作为必需依赖安装。第 4 节中 `tidyr::` 开头的函数需要 tidyr，给 Polars 查询使用 dplyr 函数需要 tidypolars。
+普通 Excel 和文本读写无需 Polars。延迟读取、行首注释和 Parquet 需要 Polars，当前支持 1.16.0 至 2.0.0 之前的版本。本包统计函数还用到 rlang 和 tidyselect。下面的大文件示例用原生 Polars 和本包函数即可运行。普通表的常用函数依赖 dplyr、tidyr、stringr 和 vroom，安装本包时请同时安装这些必需依赖。若要对 Polars 查询使用 Tidy 语法，还需安装 tidypolars。
 
 ```r
-install.packages(c("rlang", "tidyselect", "tidyr"))
+install.packages(c("rlang", "tidyselect"))
 Sys.setenv(NOT_CRAN = "true")
 install.packages(c("polars", "tidypolars"),
   repos = c("https://community.r-multiverse.org", "https://cloud.r-project.org"))
@@ -29,11 +29,14 @@ install.packages(c("polars", "tidypolars"),
 
 ### 只加载 evanxlsx 就能用的常用函数
 
-从 0.6.1 起，`library(evanxlsx)` 后可以直接使用下列函数。它们沿用原包的参数和返回值，输入 `?table_verbs` 可查看说明。
+在 0.6.2 中，运行 `library(evanxlsx)` 后可以直接使用下列 33 个常用函数。它们沿用原包的参数和返回值，输入 `?table_verbs` 可查看说明。
 
 | 用途 | 可直接调用的函数 |
 |---|---|
 | 读取分隔文本 | `vroom()` |
+| 长宽转换、拆列 | `pivot_longer()`、`pivot_wider()`、`separate()` |
+| 缺失值处理 | `drop_na()`、`replace_na()` |
+| 字符串匹配和替换 | `str_detect()`、`str_replace_all()` |
 | 筛选、选列和排序 | `filter()`、`select()`、`rename()`、`arrange()`、`desc()`、`distinct()` |
 | 计算和条件赋值 | `mutate()`、`across()`、`if_else()`、`case_when()`、`na_if()`、`coalesce()` |
 | 按名称选列 | `all_of()`、`starts_with()` |
@@ -74,6 +77,46 @@ print(scores)
 - `vroom()` 适合已有 vroom 参数的分隔文本脚本，沿用它自己的缺失值规则。在这个示例中显式指定 `na = ""`。直接调用时不会经过 `import()` 的编号保护、严格解析检查和批量合并检查。
 - `import()` 可按扩展名读取多种格式。当前测试的 readr 第二版读取器内部也调用 vroom。vroom 的按需解析与 Polars 的延迟查询用途不同，想把筛选和计算留在文件查询里时，用 `import(..., lazy = TRUE)`。
 - 默认的 `filter()` 现在用于筛选数据。做时间序列滤波请写 `stats::filter()`。其他包若提供同名函数，可明确写 `evanxlsx::select()` 或 `evanxlsx::filter()`。
+
+<a id="reshape"></a>
+
+### 整理样本编号，转换宽表和长表
+
+下面 3 份样本各测量两次。原表每份样本占一行，重复测量分放在 `rep1` 和 `rep2` 两列。做统计时可以把它们转成长表，让每次测量占一行。示例可独立运行。
+
+<!-- example: reshape -->
+```r
+library(evanxlsx)
+sample_wide <- data.frame(
+  label = c("A-001", "A_002", "B-003"),
+  note = c("ok", NA, "ok"),
+  rep1 = c(2, 4, 6),
+  rep2 = c(4, NA, 8)
+)
+
+# 先检查编号格式，发现异常就停下来核对
+valid <- str_detect(sample_wide$label, "^[AB][_-][0-9]{3}$")
+stopifnot(all(valid))
+
+prepared <- sample_wide |>
+  mutate(label = str_replace_all(label, "-", "_")) |>
+  separate(label, into = c("batch", "Sample_ID"), sep = "_") |>
+  replace_na(list(note = "unrecorded"))
+
+sample_long <- prepared |>
+  pivot_longer(c(rep1, rep2), names_to = "replicate", values_to = "value")
+observed <- drop_na(sample_long, value)
+
+# 确认每份样本的每次测量只有一条记录，再转回宽表
+stopifnot(!anyDuplicated(sample_long[c("batch", "Sample_ID", "replicate")]))
+restored <- sample_long |>
+  pivot_wider(names_from = replicate, values_from = value)
+print(restored)
+```
+
+`str_detect()` 在这里检查批次、连接符和三位编号，`str_replace_all()` 统一连接符。正则表达式中的 `[AB]` 和 `{3}` 是本例的编号规则。拆列后 `Sample_ID` 仍是字符，保留 `001` 的前导零。
+
+`replace_na()` 只补注释。长表有 6 行，`observed` 保留 5 个有效测量值。转回宽表用的是保留全部记录的 `sample_long`，所以 002 的第二次测量仍为 `NA`。如果同一份样本的同一次测量有多条记录，先核对重复原因或增加区分列。
 
 ## 2、数据读取
 
@@ -298,9 +341,9 @@ export(q_base, "query.parquet", collect = TRUE)
 clean <- df |>
   distinct() |>
   mutate(note = na_if(trimws(note), "")) |>
-  tidyr::replace_na(list(note = "未记录"))
+  replace_na(list(note = "未记录"))
 
-complete <- clean |> tidyr::drop_na(rep1, rep2, rep3)
+complete <- clean |> drop_na(rep1, rep2, rep3)
 flagged <- clean |> flag_iqr(rep1, .by = treatment)
 ```
 
@@ -386,4 +429,36 @@ export(lazy_summary, "lazy_summary.parquet", collect = TRUE)
 
 加载 tidypolars 后，普通 tibble 仍按 R 的方式处理。延迟分析从 `import(..., lazy = TRUE)` 开始。本包的汇总和行统计将 NaN 和 null 视为缺失，其他 Tidy 函数的处理方式可能不同。对延迟输入执行 `separate_strict()` 或 `assert_unique_keys()` 时，需要显式指定 `collect = TRUE`。如果已使用 `group_by()`，请先 `ungroup()` 再用本包函数的 `.by` 分组。
 
-[English](README.en.md) · [函数参数](man) · [0.6.1 验收记录](validation/STATUS_0.6.1.md)
+### 4.6 大文件拆列与长宽转换
+
+下面把[第 1 节的样本表](#reshape)写成压缩文件。读自己的文件时替换路径即可。此处用 `separate_strict()` 按固定字符拆列。拆分出的字段数不符合预期时会报错，避免批次或样本编号错位。
+
+<!-- example: lazy_reshape -->
+```r
+shape_file <- tempfile(fileext = ".tsv.gz")
+export(sample_wide, shape_file)
+shape_query <- import(shape_file, lazy = TRUE,
+                      types = c(label = "character", rep1 = "double", rep2 = "double"))
+
+long_query <- shape_query |>
+  mutate(label = str_replace_all(label, "-", "_")) |>
+  separate_strict(label, into = c("batch", "Sample_ID"), sep = "_",
+                  remove = TRUE, collect = TRUE) |>
+  replace_na(list(note = "unrecorded")) |>
+  pivot_longer(c(rep1, rep2), names_to = "replicate", values_to = "value")
+
+wide_query <- long_query |>
+  assert_unique_keys(c(batch, Sample_ID, replicate), collect = TRUE) |>
+  pivot_wider(names_from = replicate, values_from = value) |>
+  select(batch, Sample_ID, note, rep1, rep2) |>
+  arrange(batch, Sample_ID)
+
+# 本例只返回 3 行。大结果可以直接导出 Parquet
+small_wide <- collect(wide_query)
+```
+
+- 两处 `collect = TRUE` 分别允许检查拆分字段数和重复键。检查会执行查询，返回值仍可继续用于延迟处理。字段数检查不验证编号是否符合正则表达式。
+- tidypolars 0.19.0 的 `pivot_wider()` 会先读取 `names_from` 列的不同取值来确定新列名。这里仅生成 `rep1` 和 `rep2` 两列。如果按上万个样本编号展开，可能生成上万列，建议保留长表。不同读取方式的输出顺序可能不同，比较前可显式选列和排序。
+- 普通表可以直接用 `separate()`。本机用 tidypolars 0.19.0 搭配 Polars 1.16.0 在延迟查询上调用它时，结果正确，但上游会提示 `list$to_struct()` 的旧参数已弃用。上面的严格拆列示例不使用该参数。
+
+[English](README.en.md) · [函数参数](man) · [0.6.2 验收记录](validation/STATUS_0.6.2.md)

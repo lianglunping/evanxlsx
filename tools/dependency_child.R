@@ -53,6 +53,9 @@ stopifnot(!requireNamespace("duckplyr", quietly = TRUE), !requireNamespace("pola
 # Unified IO dependencies must also be resolved by the installer.
 stopifnot(requireNamespace("readr", quietly = TRUE), requireNamespace("tibble", quietly = TRUE))
 stopifnot(requireNamespace("dplyr", quietly = TRUE), requireNamespace("vroom", quietly = TRUE),
+          requireNamespace("tidyr", quietly = TRUE), requireNamespace("stringr", quietly = TRUE),
+          identical(evanxlsx::pivot_longer, tidyr::pivot_longer),
+          identical(evanxlsx::str_detect, stringr::str_detect),
           identical(evanxlsx::mutate, dplyr::mutate), identical(evanxlsx::vroom, vroom::vroom))
 text_file <- file.path(cfg$out, paste0("export_", method, ".csv"))
 evanxlsx::export(x, text_file)

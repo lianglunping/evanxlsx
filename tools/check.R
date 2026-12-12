@@ -3,7 +3,7 @@
 # Installs nothing and never overwrites a previous check directory.
 root <- normalizePath(".", winslash = "/", mustWork = TRUE)
 if (!file.exists(file.path(root, "DESCRIPTION"))) stop("Run from the package root.")
-packages <- c("openxlsx2", "testthat", "xml2", "tibble", "dplyr", "readr", "vroom")
+packages <- c("openxlsx2", "testthat", "xml2", "tibble", "dplyr", "readr", "vroom", "tidyr", "stringr")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) stop("Install required check packages first: ", paste(missing, collapse = ", "))
 if (utils::packageVersion("openxlsx2") < "1.29") stop("openxlsx2 >= 1.29 is required.")

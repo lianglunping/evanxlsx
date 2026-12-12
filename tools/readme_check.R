@@ -26,8 +26,14 @@ local({
   detail <- evanxlsx::import(env$detail_file)
   checked <- evanxlsx::import(file.path(env$folder, "summary.xlsx"))
   checked <- checked[order(checked$treatment), ]
-  stopifnot(nrow(results)==18L,
-    !any(c("package:dplyr", "package:vroom", "package:tidypolars") %in% search()),
+  stopifnot(nrow(results)==20L,
+    identical(env$prepared$Sample_ID, c("001","002","003")),
+    identical(env$prepared$note, c("ok","unrecorded","ok")),
+    nrow(env$sample_long) == 6L, nrow(env$observed) == 5L,
+    identical(as.data.frame(env$restored), env$prepared),
+    inherits(env$long_query,"polars_lazy_frame"), inherits(env$wide_query,"polars_lazy_frame"),
+    identical(as.data.frame(env$small_wide), env$prepared),
+    !any(c("package:dplyr", "package:vroom", "package:tidyr", "package:stringr", "package:tidypolars") %in% search()),
     identical(env$scores$Sample_ID, c("0003","0002","0001")),
     identical(env$scores$avg, c(7,5,3)),
     inherits(env$lazy_scores, "polars_lazy_frame"),

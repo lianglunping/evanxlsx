@@ -12,10 +12,11 @@ library(evanxlsx)
 
 Check `packageVersion("evanxlsx")` before using the 0.6.0 batch and gzip features. Install Polars (>= 1.16.0, < 2.0.0) separately for Parquet, native lazy queries and line-prefix comments. The optional statistics need rlang/tidyselect; compose Tidy verbs with tidypolars. No installation occurs during data operations.
 
-### Direct access to table operations in 0.6.1
+### Direct access to table operations in 0.6.2
 
-After `library(evanxlsx)`, use `vroom()` and 25 dplyr functions directly. See
-`?table_verbs` for the full list. Both packages are required dependencies.
+After `library(evanxlsx)`, use `vroom()`, 25 dplyr functions, five tidyr functions
+and two stringr functions directly. These four packages are required dependencies.
+See `?table_verbs` for the full list.
 Use `stats::filter()` for time series. The original vroom reader uses its own
 column types and missing values. Use `import()` for identifier protection.
 
@@ -31,6 +32,28 @@ methods without attaching another package. Supported verbs stay lazy until
 execution. `collect(q)` returns a tibble and `q$collect()` a Polars DataFrame.
 Only collect results that fit in memory. For exact wide integer columns use
 `collect(q, int64 = "character")` or declare identifiers as text at import.
+
+### Reshape tables and clean labels
+
+```r
+x <- data.frame(label = c("A-001", "A_002"), note = c("ok", NA),
+                rep1 = c(2, 4), rep2 = c(4, NA))
+stopifnot(all(str_detect(x$label, "^[AB][_-][0-9]{3}$")))
+long <- x |>
+  mutate(label = str_replace_all(label, "-", "_")) |>
+  separate(label, into = c("batch", "Sample_ID"), sep = "_") |>
+  replace_na(list(note = "unrecorded")) |>
+  pivot_longer(c(rep1, rep2), names_to = "replicate", values_to = "value")
+observed <- drop_na(long, value)
+wide <- pivot_wider(long, names_from = replicate, values_from = value)
+```
+
+The four-row long table keeps one missing measurement. Only the annotation
+is filled. Use the original long table to reconstruct both rows. On lazy
+inputs, tidypolars may scan distinct values to determine output columns
+before a wide pivot. With tidypolars 0.19.0 and Polars 1.16.0, lazy
+`separate()` can trigger an upstream deprecation warning. For a fixed
+delimiter and strict field counts, see the [worked example](README.md#reshape).
 
 ## 2. Input
 
