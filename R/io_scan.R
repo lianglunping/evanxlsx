@@ -94,7 +94,7 @@
 }
 
 .io_polars <- function() {
-  .require_backend("polars", "1.16.0", "install.packages('polars', repos = 'https://community.r-multiverse.org')")
+  .require_backend("polars", "1.16.0", "See the README for the Polars 1.16.0 installation steps.")
   if (utils::packageVersion("polars") >= "2.0.0") stop("Polars 2.x requires revalidation.", call. = FALSE)
   polars::pl
 }

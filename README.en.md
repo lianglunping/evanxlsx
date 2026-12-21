@@ -10,7 +10,7 @@ remotes::install_github("lianglunping/evanxlsx", dependencies = NA, upgrade = "n
 library(evanxlsx)
 ```
 
-Check `packageVersion("evanxlsx")` before using the 0.6.0 batch and gzip features. Install Polars (>= 1.16.0, < 2.0.0) separately for Parquet, native lazy queries and line-prefix comments. The optional statistics need rlang/tidyselect; compose Tidy verbs with tidypolars. No installation occurs during data operations.
+Check `packageVersion("evanxlsx")` before using the 0.6.0 batch and gzip features. Install Polars (>= 1.16.0, < 2.0.0) separately for Parquet, native lazy queries and line-prefix comments. The optional statistics need rlang/tidyselect; compose Tidy verbs with tidypolars. No installation occurs during data operations. Use the [pinned installation commands](README.md#install-polars) in a fresh R session for Polars 1.16.0 and tidypolars 0.19.0. Polars 2.x is outside the supported range.
 
 ### Direct access to table operations in 0.6.2
 

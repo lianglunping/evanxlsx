@@ -5,7 +5,7 @@
 
 # Optional data layer. Schema/selection work is in R; data calculations are Polars expressions.
 .data_context <- function(x) {
-  .require_backend("polars", "1.16.0", "install.packages('polars', repos = 'https://community.r-multiverse.org')")
+  .require_backend("polars", "1.16.0", "See the README for the Polars 1.16.0 installation steps.")
   .require_backend("rlang", "1.1.0", "install.packages('rlang')")
   .require_backend("tidyselect", "1.2.0", "install.packages('tidyselect')")
   if (utils::packageVersion("polars") >= "2.0.0") stop("Polars 2.x requires revalidation.", call. = FALSE)

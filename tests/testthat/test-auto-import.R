@@ -112,8 +112,10 @@ test_that("automatic vroom keeps shape errors and readr-specific compatibility",
   on.exit(options(old),add=TRUE)
   writeLines(c("x,y", "1,2", "3"),f)
   expect_error(suppressWarnings(import(f, quiet=TRUE)), "parsing failure.*row 3")
-  writeLines("x,y",f)
-  empty <- import(f, quiet=TRUE)
+  # On Windows the failed parse may still hold a memory mapping on f.
+  header <- tempfile(fileext=".csv")
+  writeLines("x,y",header)
+  empty <- import(header, quiet=TRUE)
   expect_identical(names(empty),c("x","y"))
   expect_identical(nrow(empty),0L)
   inputs <- .io_inputs(f,1,FALSE,FALSE)

@@ -29,8 +29,9 @@ jobs:
         run: |
           repos <- getOption('repos')
           if (nzchar(Sys.getenv('RSPM'))) repos <- c(RSPM = Sys.getenv('RSPM'))
-          options(repos = c(multiverse = 'https://community.r-multiverse.org', repos))
-          install.packages(c('tidypolars', 'polars', 'dplyr', 'tidyr', 'stringr', 'openxlsx2'), Ncpus = 2)
+          options(repos = repos, timeout = 600)
+          install.packages(c('remotes', 'rlang', 'dplyr', 'tidyr', 'stringr', 'openxlsx2', 'readr', 'vroom'), Ncpus = 2)
+          source("tools/install_polars.R")
           install.packages('.', repos = NULL, type = 'source')
       - name: Real backend recipes and compatibility limits
         run: Rscript --vanilla tools/tidy_smoke.R

@@ -68,7 +68,7 @@
     nm <- names(x)  # Metadata only, including for prudence = 'stingy'.
   } else if (kind %in% c("polars", "polars_lazy")) {
     .require_backend("polars", "1.16.0",
-                     "install.packages('polars', repos = 'https://community.r-multiverse.org')")
+                     "See the README for the Polars 1.16.0 installation steps.")
     if (utils::packageVersion("polars") >= "2.0.0") {
       stop("R Polars 2.x requires a revalidated adapter; this version supports Polars 1.x.",
            call. = FALSE)

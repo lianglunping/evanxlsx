@@ -191,7 +191,7 @@ export <- function(x, file, sheet = "Sheet1", sep = NULL, overwrite = FALSE,
     .require_backend("duckplyr", "1.2.1", "install.packages('duckplyr')")
     x <- dplyr::collect(x)
   } else if (kind %in% c("polars", "polars_lazy")) {
-    .require_backend("polars", "1.16.0", "install.packages('polars', repos = 'https://community.r-multiverse.org')")
+    .require_backend("polars", "1.16.0", "See the README for the Polars 1.16.0 installation steps.")
     if (utils::packageVersion("polars") >= "2.0.0") stop("Polars 2.x requires revalidation.", call. = FALSE)
     schema <- if (kind == "polars_lazy") x$collect_schema() else x$schema
     meta <- list(names = names(schema), types = vapply(schema, function(d)

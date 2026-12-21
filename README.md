@@ -16,11 +16,24 @@ library(evanxlsx)
 
 普通 Excel 和文本读写无需 Polars。延迟读取、行首注释和 Parquet 需要 Polars，当前支持 1.16.0 至 2.0.0 之前的版本。本包统计函数还用到 rlang 和 tidyselect。下面的大文件示例用原生 Polars 和本包函数即可运行。普通表的常用函数依赖 dplyr、tidyr、stringr 和 vroom，安装本包时请同时安装这些必需依赖。若要对 Polars 查询使用 Tidy 语法，还需安装 tidypolars。
 
+<a id="install-polars"></a>
+
+**需要延迟读取时，在新的 R 会话中安装以下已验证的组合。** 请用 R 4.3 及以上版本。Polars 2.x 超出了本版的支持范围。下面固定使用 [R-multiverse 的历史版本](https://r-multiverse.org/production.html) 和 tidypolars 0.19.0。若其他项目依赖 Polars 2.x，请在独立的 R 包库中安装。源码安装需要本机编译工具，Windows 需要与 R 版本匹配的 Rtools。
+
 ```r
-install.packages(c("rlang", "tidyselect"))
+options(timeout = max(600, getOption("timeout")))
+install.packages(c("remotes", "rlang", "tidyselect", "dplyr", "tidyr", "ps"))
+# S7 1.x 与 rlang 同时导出 :=，使用已验证的 S7 版本可避免加载提醒
+install.packages("https://cran.r-project.org/src/contrib/Archive/S7/S7_0.2.2.tar.gz",
+                 repos = NULL, type = "source")
 Sys.setenv(NOT_CRAN = "true")
-install.packages(c("polars", "tidypolars"),
-  repos = c("https://community.r-multiverse.org", "https://cloud.r-project.org"))
+install.packages("polars", repos = "https://production.r-multiverse.org/2026-09-15",
+                 dependencies = FALSE,
+                 type = if (.Platform$OS.type == "windows") "binary" else "source")
+stopifnot(packageVersion("polars") == "1.16.0")
+remotes::install_github("etiennebacher/tidypolars@e79dda50194dfd00a43d66afedd57072cab2ef54",
+                        upgrade = "never", dependencies = FALSE)
+stopifnot(packageVersion("tidypolars") == "0.19.0")
 ```
 
 不在函数运行中安装软件。`?import`、`?export` 查看完整参数；同名函数冲突时用 `evanxlsx::import()`。
